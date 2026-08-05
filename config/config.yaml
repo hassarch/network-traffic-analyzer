@@ -1,0 +1,40 @@
+# Network Traffic Analyzer Configuration
+
+# Network interface to capture from
+interface: eth0
+
+# Dashboard configuration
+dashboard:
+  mode: terminal  # Options: terminal, web
+  port: 5000      # Port for web dashboard (if mode is web)
+
+# Anomaly detection thresholds
+alerts:
+  # Port scan detection
+  port_scan_threshold: 15      # Number of distinct ports before alerting
+  port_scan_window_sec: 5      # Time window in seconds
+
+  # Traffic spike detection
+  traffic_spike_multiplier: 3  # Multiple of EMA before alerting
+
+  # Failed connection detection
+  failed_connection_threshold: 10  # Number of failed attempts before alerting
+  failed_connection_window_sec: 10 # Time window in seconds
+
+# Logging configuration
+logging:
+  log_file: logs/alerts.log
+  retention_minutes: 60  # How long to keep data in memory
+  level: INFO           # Options: DEBUG, INFO, WARNING, ERROR
+
+# Capture filters (BPF syntax)
+capture_filter: ""  # Empty = capture all traffic
+# Example filters:
+#   "tcp port 80"
+#   "host 192.168.1.1"
+#   "tcp and (port 80 or port 443)"
+
+# Export settings
+export:
+  auto_save: false
+  output_dir: "captures"
