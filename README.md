@@ -4,8 +4,8 @@ A production-quality network traffic analyzer that captures live network packets
 
 ## Features (Current Status)
 
-- [ ] Phase 0: Project scaffolding ✓ (in progress)
-- [ ] Phase 1: Packet capture (MVP)
+- [x] Phase 0: Project scaffolding ✓
+- [x] Phase 1: Packet capture (MVP) ✓
 - [ ] Phase 2: Protocol parsing (Ethernet, IP, TCP, UDP, ICMP, DNS, HTTP)
 - [ ] Phase 3: Statistics & aggregation
 - [ ] Phase 4: Terminal dashboard
@@ -13,6 +13,15 @@ A production-quality network traffic analyzer that captures live network packets
 - [ ] Phase 6: Web dashboard (optional)
 - [ ] Phase 7: Export, filtering, config
 - [ ] Phase 8: Production polish
+
+### Phase 1 - Packet Capture
+- Live packet capture from network interfaces using Scapy
+- Read and analyze packets from .pcap files
+- BPF filter support for targeted capture
+- Privilege checking with clear error messages
+- Signal handling for graceful shutdown (SIGINT, SIGTERM)
+- Real-time capture statistics (packets, bytes, throughput)
+- CLI interface with multiple options
 
 ## Requirements
 
@@ -40,11 +49,58 @@ pre-commit install
 
 ## Quick Start
 
-*Coming soon after Phase 1*
+```bash
+# Read packets from a sample pcap file (no sudo required)
+python -m capture.sniffer --pcap tests/fixtures/sample.pcap
+
+# Capture live traffic (requires root/sudo)
+sudo python -m capture.sniffer --interface eth0
+
+# Capture with verbose output
+sudo python -m capture.sniffer --interface eth0 --verbose
+
+# Capture with BPF filter
+sudo python -m capture.sniffer --interface eth0 --filter "tcp port 80"
+```
 
 ## Usage
 
-*Coming soon after Phase 1*
+### Packet Capture
+
+The capture module provides both live network capture and pcap file reading:
+
+```bash
+# Basic live capture
+sudo python -m capture.sniffer --interface <interface_name>
+
+# Read from pcap file
+python -m capture.sniffer --pcap path/to/file.pcap
+
+# With BPF filter (capture only HTTP traffic)
+sudo python -m capture.sniffer --interface eth0 --filter "tcp port 80"
+
+# With BPF filter (capture traffic to/from specific host)
+sudo python -m capture.sniffer --interface eth0 --filter "host 192.168.1.1"
+
+# Verbose mode (print each packet)
+sudo python -m capture.sniffer --interface eth0 --verbose
+```
+
+**Finding Your Interface:**
+```bash
+# Linux
+ip link show
+# or
+ifconfig
+
+# macOS
+ifconfig
+# Common interfaces: en0 (Wi-Fi), en1 (Ethernet)
+```
+
+**Stop Capture:**
+- Press `Ctrl+C` to stop capture gracefully
+- Statistics will be printed automatically on exit
 
 ## Development
 
