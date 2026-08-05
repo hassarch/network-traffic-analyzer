@@ -38,6 +38,7 @@ target-version = ['py39', 'py310', 'py311']
 line-length = 100
 target-version = "py39"
 select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "DTZ", "T10", "DJ", "EM", "ISC", "ICN", "G", "PIE", "PYI", "PT", "Q", "RET", "SIM", "TID", "TCH", "ARG", "PLE", "PLR", "PLW", "TRY", "NPY", "RUF"]
+ignore = ["PLR2004"]  # Allow magic values in tests
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

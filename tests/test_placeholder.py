@@ -13,7 +13,10 @@ def test_addition() -> None:
     assert 1 + 1 == 2
 
 
-@pytest.mark.parametrize("value,expected", [(0, False), (1, True), (-1, True)])
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(0, False), (1, True), (-1, True)],
+)
 def test_boolean_conversion(value: int, expected: bool) -> None:
     """Test parametrized test support."""
     assert bool(value) == expected
