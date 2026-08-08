@@ -153,6 +153,15 @@ Exponential moving average (EMA) of packets-per-second. Alert when current rate 
 ### Decision 4: Feature-branch git workflow
 **Rationale**: Enables code review, rollback, and clear history. Each phase gets its own branch merged to main when stable.
 
+### Decision 5: Minimum Python 3.10
+**Rationale**: Python 3.9 reached end-of-life (Oct 2025) and is no longer supported by the pinned mypy, which refuses `python_version = "3.9"`. Raising the floor to 3.10 also lets the code use PEP 604 (`X | None`) union syntax natively. `black`, `ruff`, and `mypy` target versions were aligned to match.
+
+### Decision 6: Offline capture loads the full Scapy layer registry
+**Rationale**: `PcapReader` alone does not register link-layer (DLT) handlers, so it decodes fixtures as opaque `Raw` packets and emits an "unknown LL type" warning. The offline path imports `scapy.layers.all` (lazily, inside the read method) to populate the registry so packets decode as Ethernet/IP/TCP/etc. The import is lazy to keep module import cheap and privilege-free.
+
+### Decision 7: Explicit setuptools package discovery
+**Rationale**: Flat-layout auto-discovery fails when runtime-created directories (`logs/`, `captures/`) sit beside the source packages. `pyproject.toml` pins the discoverable packages (`capture`, `analysis`, `storage`, `api`, `dashboard`) explicitly so editable installs are deterministic.
+
 ## Performance Considerations
 
 - Packet capture runs in a separate thread/process to avoid blocking UI

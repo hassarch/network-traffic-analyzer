@@ -55,6 +55,9 @@ coverage.xml
 # Project specific
 *.pcap
 *.pcapng
+# ...but keep the small, checked-in capture fixtures the tests depend on.
+!tests/fixtures/*.pcap
+!tests/fixtures/*.pcapng
 logs/
 *.log
 *.db
