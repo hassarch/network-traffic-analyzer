@@ -10,7 +10,7 @@ from scapy.all import IP, TCP, Ether, Packet, wrpcap
 from capture.sniffer import CaptureEngine, CaptureStats, PrivilegeError
 
 
-@pytest.fixture()
+@pytest.fixture
 def sample_pcap(tmp_path: Path) -> Path:
     """Create a sample pcap file for testing.
 

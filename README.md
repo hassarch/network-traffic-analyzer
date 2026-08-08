@@ -6,7 +6,7 @@ A production-quality network traffic analyzer that captures live network packets
 
 - [x] Phase 0: Project scaffolding ✓
 - [x] Phase 1: Packet capture (MVP) ✓
-- [ ] Phase 2: Protocol parsing (Ethernet, IP, TCP, UDP, ICMP, DNS, HTTP)
+- [x] Phase 2: Protocol parsing (Ethernet, IP, TCP, UDP, ICMP, DNS, HTTP) ✓
 - [ ] Phase 3: Statistics & aggregation
 - [ ] Phase 4: Terminal dashboard
 - [ ] Phase 5: Anomaly detection & alerts
@@ -22,6 +22,17 @@ A production-quality network traffic analyzer that captures live network packets
 - Signal handling for graceful shutdown (SIGINT, SIGTERM)
 - Real-time capture statistics (packets, bytes, throughput)
 - CLI interface with multiple options
+
+### Phase 2 - Protocol Parsing
+- Normalizes raw Scapy packets into flat, serializable `PacketEvent` records
+- Link layer: Ethernet, ARP
+- Network layer: IPv4, IPv6 (hop limit recorded as TTL)
+- Transport layer: TCP (with decoded flags), UDP, ICMP
+- Application layer: DNS queries/responses, opportunistic plaintext HTTP (method + Host)
+- Canonical TCP flag decoding (e.g. `SYN,ACK`) with stable ordering
+- Malformed/truncated frames are logged at DEBUG and skipped, never fatal
+- Parsing is fully decoupled from capture, so it is unit-tested without live traffic
+- Verbose capture mode prints a rich one-line summary per packet
 
 ## Requirements
 

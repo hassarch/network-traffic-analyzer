@@ -83,19 +83,29 @@ Responsibilities:
 ## Data Models
 
 ### Packet Event
+Implemented in `capture/parser.py`. Fields are optional wherever a layer may
+legitimately be absent (an ARP packet has no IP/TTL; a UDP packet has no TCP
+flags), so downstream layers can depend on a single flat record regardless of
+the underlying protocol stack.
+
 ```python
 @dataclass
 class PacketEvent:
     timestamp: float
-    src_ip: str
-    dst_ip: str
-    src_port: Optional[int]
-    dst_port: Optional[int]
-    protocol: str
+    src_ip: str | None          # None for non-IP packets
+    dst_ip: str | None
+    src_port: int | None        # None when transport has no ports (ICMP/ARP)
+    dst_port: int | None
+    protocol: str               # highest meaningful label: DNS/HTTP/TCP/UDP/ICMP/ARP/...
     length: int
-    tcp_flags: Optional[str]
-    ttl: int
-    interface: str
+    tcp_flags: str | None       # canonical "SYN,ACK"; None for non-TCP
+    ttl: int | None             # IPv4 TTL or IPv6 hop limit
+    interface: str = ""
+    # Optional application-layer enrichment:
+    dns_qname: str | None = None
+    dns_qr: bool | None = None  # False=query, True=response
+    http_method: str | None = None
+    http_host: str | None = None
 ```
 
 ### Flow / Connection
@@ -161,6 +171,15 @@ Exponential moving average (EMA) of packets-per-second. Alert when current rate 
 
 ### Decision 7: Explicit setuptools package discovery
 **Rationale**: Flat-layout auto-discovery fails when runtime-created directories (`logs/`, `captures/`) sit beside the source packages. `pyproject.toml` pins the discoverable packages (`capture`, `analysis`, `storage`, `api`, `dashboard`) explicitly so editable installs are deterministic.
+
+### Decision 8: Parsing is decoupled from capture
+**Rationale**: `parser.py` accepts an already-dissected Scapy `Packet` and returns a flat `PacketEvent`; it never touches the network. This keeps the analysis, storage, and dashboard layers dependent only on `PacketEvent` (not on Scapy internals), and lets the parser be unit-tested with hand-built packets and zero privileges. Tests round-trip packets through raw bytes (`Ether(bytes(pkt))`) to force real dissection while avoiding Scapy's lazy address resolution, which would otherwise try to open a live socket.
+
+### Decision 9: Malformed packets are skipped, not fatal
+**Rationale**: A single truncated or corrupt frame must never stop a capture. `parse_packet()` wraps dissection in a narrow `except` (IndexError/AttributeError/ValueError/UnicodeDecodeError/struct error), logs at DEBUG, and returns `None`. `parse_many()` simply omits the failures. This favors capture resilience over strictness, matching a monitoring tool's need to keep running on noisy wires.
+
+### Decision 10: DNS `qd` accessed as a `PacketListField`
+**Rationale**: Scapy 2.5+ exposes DNS `qd` as a list of question records; reading `dns.qd.qname` directly emits a `DeprecationWarning` on real dissected traffic. `_dns_first_qname()` detects the list form and indexes `qd[0]`, falling back to the legacy scalar form, so the parser is warning-free across Scapy versions.
 
 ## Performance Considerations
 
