@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-08-08
+
+### Added
+- Phase 3: Statistics & aggregation engine (`analysis/stats.py`)
+- `TrafficStats` engine: incremental per-packet aggregation, decoupled from capture
+- Total packets/bytes plus per-protocol breakdowns (packets and bytes)
+- Top-N talkers ranked by bytes (attributed to both source and destination)
+- Top-N ports ranked by distinct connection count
+- `Flow` dataclass with direction-independent 5-tuple keying (bidirectional aggregation)
+- Coarse TCP state machine: SYN_SENT, ESTABLISHED, CLOSING, CLOSED, RESET
+- Rolling packets/bytes-per-second rate over a sliding time window (60s default),
+  driven by event timestamps for deterministic testing
+- `StatsSnapshot` for point-in-time reads (dashboard/API-ready)
+- `--stats` CLI flag to print an aggregated traffic summary at end of capture
+- 33 stats tests covering totals, top-N ordering, flow tracking, TCP state
+  transitions, and window eviction (100% coverage on `analysis/stats.py`)
+
 ## [0.3.0] - 2026-08-08
 
 ### Added
