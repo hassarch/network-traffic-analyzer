@@ -8,10 +8,10 @@ import os
 import signal
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Optional
 
 from scapy.all import AsyncSniffer, Packet, PcapReader
 
@@ -41,9 +41,9 @@ class CaptureEngine:
 
     def __init__(
         self,
-        interface: Optional[str] = None,
-        pcap_file: Optional[Path] = None,
-        packet_callback: Optional[Callable[[Packet], None]] = None,
+        interface: str | None = None,
+        pcap_file: Path | None = None,
+        packet_callback: Callable[[Packet], None] | None = None,
         filter_str: str = "",
     ) -> None:
         """Initialize capture engine.
@@ -67,7 +67,7 @@ class CaptureEngine:
         self.filter_str = filter_str
 
         self.stats = CaptureStats()
-        self.sniffer: Optional[AsyncSniffer] = None
+        self.sniffer: AsyncSniffer | None = None
         self._running = False
         self._setup_signal_handlers()
 
@@ -247,16 +247,22 @@ class CaptureEngine:
 
 
 def print_packet_info(packet: Packet) -> None:
-    """Print basic packet information.
+    """Print a parsed one-line summary for a captured packet.
+
+    Uses :func:`capture.parser.parse_packet` to extract protocol and endpoint
+    details. Falls back to a minimal length-only line if the packet cannot be
+    parsed (malformed/truncated), so verbose mode never crashes a capture.
 
     Args:
         packet: Packet to display.
     """
-    from datetime import timezone
+    from capture.parser import parse_packet
 
-    timestamp = datetime.now(tz=timezone.utc).strftime("%H:%M:%S.%f")[:-3]
-    length = len(packet)
-    print(f"[{timestamp}] Packet captured: {length} bytes")
+    event = parse_packet(packet)
+    if event is None:
+        print(f"[unparsed] {len(packet)} bytes")
+        return
+    print(event.summary())
 
 
 def main() -> None:
