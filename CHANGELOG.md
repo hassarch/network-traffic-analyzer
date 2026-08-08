@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-08-08
+
+### Added
+- Phase 4: Real-time terminal dashboard (`dashboard/terminal_ui.py`)
+- `rich`-based full-screen UI: header with running totals, live packet/byte rate,
+  flow count and elapsed time
+- Live tables for per-protocol breakdown, top talkers, top ports (annotated with
+  well-known service names), and active connections with color-coded TCP state
+- Pure `render_dashboard(snapshot)` renderer, decoupled from timing and locking,
+  unit-tested by rendering to a recording `rich` console
+- `TerminalDashboard` driver: polls a snapshot provider on a fixed cadence via a
+  `should_continue()` predicate and repaints a `rich.live.Live` display
+- `--dashboard` CLI flag; capture runs on a background thread while the dashboard
+  repaints on the main thread, with a lock serializing stats writes vs. snapshot reads
+- `quiet` flag on `CaptureEngine` to suppress informational stdout so the live
+  screen is never corrupted (errors still go to stderr)
+- Graceful degradation with a clear message when the `terminal` extra (`rich`) is absent
+- 24 dashboard tests (100% coverage on `dashboard/terminal_ui.py`) plus new
+  `quiet`/lock tests for the capture engine
+
 ## [0.4.0] - 2026-08-08
 
 ### Added

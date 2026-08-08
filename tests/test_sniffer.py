@@ -1,13 +1,24 @@
 """Tests for packet capture module."""
 
+from __future__ import annotations
+
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
 import pytest
 from scapy.all import IP, TCP, Ether, Packet, wrpcap
 
-from capture.sniffer import CaptureEngine, CaptureStats, PrivilegeError
+if TYPE_CHECKING:
+    from typing_extensions import Self
+
+from capture.sniffer import (
+    CaptureEngine,
+    CaptureStats,
+    PrivilegeError,
+    _build_callback,
+)
 
 
 @pytest.fixture
@@ -267,3 +278,70 @@ def test_print_stats(sample_pcap: Path, capsys: pytest.CaptureFixture) -> None:
     assert "Packets captured:" in captured.out
     assert "Bytes captured:" in captured.out
     assert "Duration:" in captured.out
+
+
+def test_quiet_suppresses_informational_output(
+    sample_pcap: Path, capsys: pytest.CaptureFixture
+) -> None:
+    """In quiet mode, the INFO lines and end-of-run stats table are suppressed."""
+    engine = CaptureEngine(pcap_file=sample_pcap, quiet=True)
+    engine.read_pcap_file()
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    # Packets are still processed even though nothing is printed.
+    assert engine.stats.packets_captured == 10
+
+
+def test_quiet_still_reports_callback_errors_to_stderr(
+    sample_pcap: Path, capsys: pytest.CaptureFixture
+) -> None:
+    """Quiet mode gates informational stdout only; errors still reach stderr."""
+
+    def boom(_packet: Packet) -> None:
+        msg = "callback failed"
+        raise ValueError(msg)
+
+    engine = CaptureEngine(pcap_file=sample_pcap, quiet=True, packet_callback=boom)
+    engine.read_pcap_file()
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "[ERROR]" in captured.err
+
+
+def test_build_callback_none_when_no_consumers() -> None:
+    """No verbose printing and no stats engine means no callback is needed."""
+    assert _build_callback(verbose=False, stats_engine=None) is None
+
+
+def test_build_callback_updates_stats_under_lock(sample_pcap: Path) -> None:
+    """The stats update runs inside the provided lock (context manager entered)."""
+    from analysis.stats import TrafficStats
+
+    class TrackingLock:
+        """Minimal context manager that records enter/exit counts."""
+
+        def __init__(self) -> None:
+            self.entered = 0
+            self.exited = 0
+
+        def __enter__(self) -> Self:
+            self.entered += 1
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            self.exited += 1
+
+    stats = TrafficStats()
+    lock = TrackingLock()
+    callback = _build_callback(verbose=False, stats_engine=stats, lock=lock)
+    assert callback is not None
+
+    engine = CaptureEngine(pcap_file=sample_pcap, packet_callback=callback, quiet=True)
+    engine.read_pcap_file()
+
+    # Every packet acquired and released the lock, and stats were aggregated.
+    assert stats.total_packets == 10
+    assert lock.entered == 10
+    assert lock.exited == 10
