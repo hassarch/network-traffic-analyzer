@@ -63,8 +63,8 @@ Responsibilities:
 - Real-time data push to clients
 
 ### Dashboard Module (`dashboard/`)
-- **terminal_ui.py**: Rich/textual-based terminal interface
-- **web/**: HTML/JS frontend for web dashboard
+- **terminal_ui.py**: `rich`-based terminal interface *(implemented — Phase 4)*
+- **web/**: HTML/JS frontend for web dashboard *(planned — Phase 6)*
 
 Responsibilities:
 - Real-time visualization of traffic statistics
@@ -196,6 +196,15 @@ Exponential moving average (EMA) of packets-per-second. Alert when current rate 
 
 ### Decision 14: Rolling window driven by event timestamps
 **Rationale**: Rate calculations use each event's own timestamp rather than wall-clock time. This makes the window deterministic and unit-testable (tests inject timestamps), lets offline `.pcap` replay produce meaningful rates, and keeps the engine free of `time.time()` side effects. Top-N is served by `collections.Counter.most_common()` (sort at query time) rather than a maintained heap — simpler, with no staleness bugs, and adequate for the PRD's target throughput.
+
+### Decision 15: Dashboard split into a pure renderer and a live driver
+**Rationale**: `dashboard/terminal_ui.py` separates *what to draw* from *when to draw it*. `render_dashboard(snapshot)` (and the `build_*` panel helpers) are pure functions from an immutable `StatsSnapshot` to `rich` renderables — no timing, no I/O, no locking — so they are unit-tested by rendering to a recording `rich.console.Console` and asserting on the exported text, with no live capture or real terminal. The `TerminalDashboard` driver owns the loop: it polls a *snapshot provider* callable and repaints a `rich.live.Live` display until a `should_continue()` predicate returns false. Injecting both the provider and the predicate keeps the driver testable (a stub provider plus a `max_frames` bound) and keeps the UI ignorant of where snapshots come from.
+
+### Decision 16: Concurrency handled at the integration layer, not in the engine
+**Rationale**: `TrafficStats` stays lock-free so it remains simple and fast on the single-threaded ingest path. When the dashboard runs a live capture, the capture callback (writer) and the dashboard's snapshot provider (reader) run on different threads, so a single `threading.Lock` is placed at the CLI integration layer: `_build_callback(..., lock=...)` folds each event under the lock, and the provider takes the same lock to read a consistent `snapshot()`. This confines the locking policy to the one place that needs it and avoids "dictionary changed size during iteration" races without penalizing the offline path (which passes no lock).
+
+### Decision 17: `quiet` mode so the dashboard owns the screen
+**Rationale**: `CaptureEngine` normally prints INFO lines and an end-of-run statistics table to stdout. That output would corrupt the full-screen `rich` display, so the engine gained a `quiet` flag that routes all *informational* prints through a `_log()` helper (suppressed when quiet) and short-circuits `print_stats()`. Errors are deliberately exempt — they still go straight to stderr — so a quiet live capture never hides failures. Offline pcap replay under the dashboard runs on a worker thread whose liveness drives the UI loop, and it is joined before the persistent post-run summary is printed so every packet is accounted for.
 
 ## Performance Considerations
 

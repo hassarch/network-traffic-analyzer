@@ -8,7 +8,7 @@ A production-quality network traffic analyzer that captures live network packets
 - [x] Phase 1: Packet capture (MVP) ✓
 - [x] Phase 2: Protocol parsing (Ethernet, IP, TCP, UDP, ICMP, DNS, HTTP) ✓
 - [x] Phase 3: Statistics & aggregation ✓
-- [ ] Phase 4: Terminal dashboard
+- [x] Phase 4: Terminal dashboard ✓
 - [ ] Phase 5: Anomaly detection & alerts
 - [ ] Phase 6: Web dashboard (optional)
 - [ ] Phase 7: Export, filtering, config
@@ -45,6 +45,18 @@ A production-quality network traffic analyzer that captures live network packets
 - Fully decoupled from capture (events in, stats out) and unit-tested with
   synthetic sequences
 - `--stats` CLI flag prints an aggregated summary at the end of a capture
+
+### Phase 4 - Terminal Dashboard
+- Live, full-screen terminal UI (`dashboard/terminal_ui.py`) built on `rich`
+- Header panel with running totals, live packet/byte rate, flow count and elapsed time
+- Live tables for per-protocol breakdown, top talkers, top ports (with service names),
+  and active connections with color-coded TCP state
+- Pure `render_dashboard(snapshot)` renderer decoupled from timing, unit-tested by
+  rendering to a recording `rich` console (no live capture needed)
+- `TerminalDashboard` polls a snapshot provider on a fixed cadence under a lock, so
+  the live read never races the capture thread's writes
+- `--dashboard` CLI flag; degrades with a clear message if the `terminal` extra
+  (`rich`) is not installed
 
 ## Requirements
 
@@ -84,6 +96,12 @@ sudo python -m capture.sniffer --interface eth0 --verbose
 
 # Capture with BPF filter
 sudo python -m capture.sniffer --interface eth0 --filter "tcp port 80"
+
+# Live terminal dashboard (requires the `terminal` extra: pip install -e ".[terminal]")
+sudo python -m capture.sniffer --interface eth0 --dashboard
+
+# Replay a pcap into the dashboard (no sudo required)
+python -m capture.sniffer --pcap tests/fixtures/sample.pcap --dashboard
 ```
 
 ## Usage
@@ -111,6 +129,25 @@ sudo python -m capture.sniffer --interface eth0 --verbose
 # Aggregate traffic statistics and print a summary at the end
 python -m capture.sniffer --pcap tests/fixtures/sample.pcap --stats
 ```
+
+### Terminal Dashboard
+
+The `--dashboard` flag opens a live, full-screen terminal UI (built on `rich`)
+that repaints several times a second with running totals, live packet/byte rate,
+a per-protocol breakdown, top talkers, top ports, and the active-connections
+table with color-coded TCP state. It works for both live capture and pcap replay:
+
+```bash
+# Live dashboard (root required for live capture)
+sudo python -m capture.sniffer --interface eth0 --dashboard
+
+# Dashboard fed by a pcap replay
+python -m capture.sniffer --pcap tests/fixtures/sample.pcap --dashboard
+```
+
+The dashboard needs the `terminal` extra (`pip install -e ".[terminal]"`). If
+`rich` is not installed, the tool prints a clear message and exits without
+starting the dashboard. Press `Ctrl+C` to stop; a final summary is printed on exit.
 
 **Finding Your Interface:**
 ```bash

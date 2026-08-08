@@ -18,7 +18,9 @@ from typing import TYPE_CHECKING
 from scapy.all import AsyncSniffer, Packet, PcapReader
 
 if TYPE_CHECKING:
+    import argparse
     from collections.abc import Callable
+    from contextlib import AbstractContextManager
 
     from analysis.stats import TrafficStats
 
@@ -52,6 +54,7 @@ class CaptureEngine:
         pcap_file: Path | None = None,
         packet_callback: Callable[[Packet], None] | None = None,
         filter_str: str = "",
+        quiet: bool = False,
     ) -> None:
         """Initialize capture engine.
 
@@ -60,6 +63,9 @@ class CaptureEngine:
             pcap_file: Path to pcap file to read. Mutually exclusive with interface.
             packet_callback: Function called for each captured packet.
             filter_str: BPF filter string (e.g., 'tcp port 80').
+            quiet: Suppress informational stdout (INFO lines and the end-of-run
+                statistics table). Errors are still written to stderr. Used when
+                another component (e.g. the terminal dashboard) owns the screen.
 
         Raises:
             ValueError: If both or neither interface and pcap_file are provided.
@@ -72,11 +78,25 @@ class CaptureEngine:
         self.pcap_file = pcap_file
         self.packet_callback = packet_callback
         self.filter_str = filter_str
+        self.quiet = quiet
 
         self.stats = CaptureStats()
         self.sniffer: AsyncSniffer | None = None
         self._running = False
         self._setup_signal_handlers()
+
+    def _log(self, message: str) -> None:
+        """Write an informational line to stdout unless in quiet mode.
+
+        Errors always go to stderr directly and are never suppressed; only
+        these advisory INFO/statistics lines are gated, so a component that
+        owns the screen (e.g. the terminal dashboard) can silence them.
+
+        Args:
+            message: The line to print.
+        """
+        if not self.quiet:
+            print(message)
 
     def _setup_signal_handlers(self) -> None:
         """Set up signal handlers for graceful shutdown."""
@@ -90,7 +110,7 @@ class CaptureEngine:
             signum: Signal number.
             _frame: Current stack frame (unused).
         """
-        print(f"\n[INFO] Received signal {signum}, stopping capture...")
+        self._log(f"\n[INFO] Received signal {signum}, stopping capture...")
         self.stop()
 
     @staticmethod
@@ -150,9 +170,9 @@ class CaptureEngine:
 
         self.require_privileges()
 
-        print(f"[INFO] Starting capture on interface: {self.interface}")
+        self._log(f"[INFO] Starting capture on interface: {self.interface}")
         if self.filter_str:
-            print(f"[INFO] Using BPF filter: {self.filter_str}")
+            self._log(f"[INFO] Using BPF filter: {self.filter_str}")
 
         self.stats.start_time = time.time()
         self._running = True
@@ -169,7 +189,7 @@ class CaptureEngine:
         from datetime import timezone
 
         now = datetime.now(tz=timezone.utc)
-        print(f"[INFO] Capture started at {now.strftime('%Y-%m-%d %H:%M:%S')}")
+        self._log(f"[INFO] Capture started at {now.strftime('%Y-%m-%d %H:%M:%S')}")
 
     def read_pcap_file(self) -> None:
         """Read and process packets from a pcap file.
@@ -190,7 +210,7 @@ class CaptureEngine:
             msg = f"Pcap file not found: {self.pcap_file}"
             raise FileNotFoundError(msg)
 
-        print(f"[INFO] Reading packets from: {self.pcap_file}")
+        self._log(f"[INFO] Reading packets from: {self.pcap_file}")
         self.stats.start_time = time.time()
         self._running = True
 
@@ -202,7 +222,7 @@ class CaptureEngine:
                     self._packet_handler(packet)
 
             elapsed = time.time() - self.stats.start_time
-            print(f"\n[INFO] Finished reading pcap file in {elapsed:.2f} seconds")
+            self._log(f"\n[INFO] Finished reading pcap file in {elapsed:.2f} seconds")
             self.print_stats()
 
         except Exception as e:
@@ -222,11 +242,18 @@ class CaptureEngine:
             self.sniffer.stop()
             self.sniffer = None
 
-        print("\n[INFO] Capture stopped")
+        self._log("\n[INFO] Capture stopped")
         self.print_stats()
 
     def print_stats(self) -> None:
-        """Print capture statistics."""
+        """Print capture statistics.
+
+        Suppressed entirely in quiet mode (the terminal dashboard renders its
+        own totals), so a live screen is never corrupted by this table.
+        """
+        if self.quiet:
+            return
+
         elapsed = time.time() - self.stats.start_time if self.stats.start_time > 0 else 0
 
         print("\n" + "=" * 60)
@@ -276,6 +303,7 @@ def _build_callback(
     *,
     verbose: bool,
     stats_engine: TrafficStats | None,
+    lock: AbstractContextManager[object] | None = None,
 ) -> Callable[[Packet], None] | None:
     """Compose a per-packet callback for the requested output modes.
 
@@ -287,6 +315,9 @@ def _build_callback(
     Args:
         verbose: Print a one-line summary per packet.
         stats_engine: If given, feed each parsed event into this engine.
+        lock: If given, the statistics update is performed while holding this
+            context manager. Used by the live dashboard so the capture thread's
+            writes don't race the UI thread's snapshot reads.
 
     Returns:
         A callback suitable for ``CaptureEngine(packet_callback=...)``, or
@@ -306,9 +337,92 @@ def _build_callback(
         if verbose:
             print(event.summary())
         if stats_engine is not None:
-            stats_engine.update(event)
+            if lock is not None:
+                with lock:
+                    stats_engine.update(event)
+            else:
+                stats_engine.update(event)
 
     return _callback
+
+
+def _run_with_dashboard(args: argparse.Namespace) -> None:
+    """Run a capture with the live terminal dashboard attached.
+
+    Capture runs on a background thread (the async sniffer for live interfaces,
+    a worker thread for pcap replay) while the dashboard repaints on the main
+    thread. A single lock serializes the capture thread's stats writes against
+    the dashboard's snapshot reads.
+
+    Args:
+        args: Parsed CLI arguments (expects ``interface``/``pcap``/``filter``).
+    """
+    import threading
+
+    from analysis.stats import StatsSnapshot, TrafficStats
+    from dashboard.terminal_ui import RICH_AVAILABLE, TerminalDashboard
+
+    if not RICH_AVAILABLE:
+        print(
+            "[ERROR] --dashboard requires the 'rich' package. "
+            "Install it with: pip install -e '.[terminal]'",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    stats_engine = TrafficStats()
+    lock = threading.Lock()
+    callback = _build_callback(verbose=False, stats_engine=stats_engine, lock=lock)
+
+    def _provider() -> StatsSnapshot:
+        with lock:
+            return stats_engine.snapshot()
+
+    try:
+        engine = CaptureEngine(
+            interface=args.interface,
+            pcap_file=args.pcap,
+            packet_callback=callback,
+            filter_str=args.filter,
+            quiet=True,
+        )
+
+        reader: threading.Thread | None = None
+        if args.interface:
+            engine.start_live_capture()
+            # The async sniffer flips _running; drive the UI off it directly.
+            should_continue = engine.is_running
+        else:
+            # Offline replay is blocking, so run it on a worker thread and drive
+            # the UI off the thread's liveness. is_alive() is True from the
+            # moment start() returns until the read finishes, which avoids the
+            # startup race where _running isn't set yet.
+            reader = threading.Thread(target=engine.read_pcap_file, daemon=True)
+            reader.start()
+            should_continue = reader.is_alive
+
+        dashboard = TerminalDashboard(_provider)
+        try:
+            dashboard.run(should_continue=should_continue)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            engine.stop()
+            # Ensure every packet is folded into the stats before we summarize.
+            if reader is not None:
+                reader.join(timeout=5.0)
+
+    except PrivilegeError as e:
+        print(f"[ERROR] {e}", file=sys.stderr)
+        sys.exit(1)
+    except Exception as e:
+        print(f"[ERROR] {e}", file=sys.stderr)
+        sys.exit(1)
+
+    # The dashboard runs on the alternate screen and is cleared on exit; print a
+    # persistent summary so the run leaves a readable record behind.
+    print()
+    print(stats_engine.summary())
 
 
 def main() -> None:
@@ -334,6 +448,9 @@ Examples:
 
   # Print aggregated traffic statistics at the end
   python -m capture.sniffer --pcap sample.pcap --stats
+
+  # Live terminal dashboard (real-time protocol/talker/flow view)
+  sudo python -m capture.sniffer --interface eth0 --dashboard
         """,
     )
 
@@ -373,7 +490,18 @@ Examples:
         help="Aggregate traffic statistics and print a summary at the end",
     )
 
+    parser.add_argument(
+        "-d",
+        "--dashboard",
+        action="store_true",
+        help="Show a real-time terminal dashboard (implies --stats; requires 'rich')",
+    )
+
     args = parser.parse_args()
+
+    if args.dashboard:
+        _run_with_dashboard(args)
+        return
 
     # Build the traffic-stats engine only if requested.
     stats_engine: TrafficStats | None = None
