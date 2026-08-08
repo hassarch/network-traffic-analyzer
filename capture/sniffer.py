@@ -4,16 +4,23 @@ This module provides functionality to capture network packets from live interfac
 or read from pcap files using Scapy.
 """
 
+from __future__ import annotations
+
 import os
 import signal
 import sys
 import time
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from scapy.all import AsyncSniffer, Packet, PcapReader
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from analysis.stats import TrafficStats
 
 
 @dataclass
@@ -265,6 +272,45 @@ def print_packet_info(packet: Packet) -> None:
     print(event.summary())
 
 
+def _build_callback(
+    *,
+    verbose: bool,
+    stats_engine: TrafficStats | None,
+) -> Callable[[Packet], None] | None:
+    """Compose a per-packet callback for the requested output modes.
+
+    Parses each packet exactly once and fans the result out to the enabled
+    consumers (verbose printing and/or the statistics engine). Returns ``None``
+    when neither mode is active so the capture engine skips the callback
+    entirely.
+
+    Args:
+        verbose: Print a one-line summary per packet.
+        stats_engine: If given, feed each parsed event into this engine.
+
+    Returns:
+        A callback suitable for ``CaptureEngine(packet_callback=...)``, or
+        ``None`` if no per-packet work is needed.
+    """
+    if not verbose and stats_engine is None:
+        return None
+
+    from capture.parser import parse_packet
+
+    def _callback(packet: Packet) -> None:
+        event = parse_packet(packet)
+        if event is None:
+            if verbose:
+                print(f"[unparsed] {len(packet)} bytes")
+            return
+        if verbose:
+            print(event.summary())
+        if stats_engine is not None:
+            stats_engine.update(event)
+
+    return _callback
+
+
 def main() -> None:
     """CLI entry point for packet capture."""
     import argparse
@@ -285,6 +331,9 @@ Examples:
 
   # Capture with packet details
   sudo python -m capture.sniffer --interface eth0 --verbose
+
+  # Print aggregated traffic statistics at the end
+  python -m capture.sniffer --pcap sample.pcap --stats
         """,
     )
 
@@ -317,10 +366,23 @@ Examples:
         help="Print packet details",
     )
 
+    parser.add_argument(
+        "-s",
+        "--stats",
+        action="store_true",
+        help="Aggregate traffic statistics and print a summary at the end",
+    )
+
     args = parser.parse_args()
 
-    # Set up packet callback if verbose mode
-    callback = print_packet_info if args.verbose else None
+    # Build the traffic-stats engine only if requested.
+    stats_engine: TrafficStats | None = None
+    if args.stats:
+        from analysis.stats import TrafficStats
+
+        stats_engine = TrafficStats()
+
+    callback = _build_callback(verbose=args.verbose, stats_engine=stats_engine)
 
     try:
         engine = CaptureEngine(
@@ -347,6 +409,10 @@ Examples:
     except Exception as e:
         print(f"[ERROR] {e}", file=sys.stderr)
         sys.exit(1)
+
+    if stats_engine is not None:
+        print()
+        print(stats_engine.summary())
 
 
 if __name__ == "__main__":

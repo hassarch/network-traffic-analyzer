@@ -37,8 +37,8 @@ Responsibilities:
 - Parse raw bytes into structured packet events
 
 ### Analysis Module (`analysis/`)
-- **stats.py**: Statistics aggregation and rolling calculations
-- **anomaly_detector.py**: Pattern detection for suspicious traffic
+- **stats.py**: Statistics aggregation and rolling calculations *(implemented — Phase 3)*
+- **anomaly_detector.py**: Pattern detection for suspicious traffic *(planned — Phase 5)*
 
 Responsibilities:
 - Track packet/byte counters by protocol
@@ -109,20 +109,24 @@ class PacketEvent:
 ```
 
 ### Flow / Connection
+Implemented in `analysis/stats.py`. Keyed by a direction-independent 5-tuple so
+both directions of a connection aggregate into one flow (see Decision 12).
+`flow_id` is derived from the endpoints and protocol.
+
 ```python
 @dataclass
 class Flow:
-    flow_id: str  # hash of 5-tuple
-    src_ip: str
-    dst_ip: str
-    src_port: int
-    dst_port: int
+    src_ip: str | None       # first-seen (initiator) endpoint
+    dst_ip: str | None
+    src_port: int | None
+    dst_port: int | None
     protocol: str
     start_time: float
     last_seen: float
-    packet_count: int
-    byte_count: int
-    state: str
+    packet_count: int = 0
+    byte_count: int = 0
+    state: str = "NEW"       # SYN_SENT/ESTABLISHED/CLOSING/CLOSED/RESET/ACTIVE
+    # flow_id: str           # property: direction-independent 5-tuple key
 ```
 
 ### Alert
@@ -180,6 +184,18 @@ Exponential moving average (EMA) of packets-per-second. Alert when current rate 
 
 ### Decision 10: DNS `qd` accessed as a `PacketListField`
 **Rationale**: Scapy 2.5+ exposes DNS `qd` as a list of question records; reading `dns.qd.qname` directly emits a `DeprecationWarning` on real dissected traffic. `_dns_first_qname()` detects the list form and indexes `qd[0]`, falling back to the legacy scalar form, so the parser is warning-free across Scapy versions.
+
+### Decision 11: Stats engine is incremental and capture-independent
+**Rationale**: `TrafficStats.update()` folds each `PacketEvent` into running counters in O(1) amortized time (the only non-constant work is bounded rolling-window eviction), so the engine keeps pace with a live capture without periodic full recalculation. Like the parser, it depends only on `PacketEvent` — no Scapy, no sockets — so it is unit-tested with synthetic event sequences. This is the "Aggregator/Stats Engine" box in the high-level architecture.
+
+### Decision 12: Direction-independent flow keys (bidirectional connections)
+**Rationale**: The PRD models a flow as a 5-tuple, but a *connection* is inherently bidirectional. `flow_key()` sorts the two `(ip, port)` endpoints before hashing, so a packet and its reply map to the same flow and a connection appears once in the flows table. The `Flow` retains the first-seen endpoint as `src_*` to give a stable initiator orientation for display. Portless protocols (ICMP) use a sentinel port of `-1` in the key.
+
+### Decision 13: Coarse, flag-only TCP state machine
+**Rationale**: A full TCP state machine would require sequence-number tracking and per-direction state. For a connections table we only need human-meaningful status, so the machine derives state from observed flags alone: `SYN_SENT` → `ESTABLISHED` (on SYN+ACK or a later bare ACK) → `CLOSING` (first FIN) → `CLOSED` (second FIN), with `RESET` on RST and `ACTIVE` for non-TCP flows. Documented as intentionally approximate.
+
+### Decision 14: Rolling window driven by event timestamps
+**Rationale**: Rate calculations use each event's own timestamp rather than wall-clock time. This makes the window deterministic and unit-testable (tests inject timestamps), lets offline `.pcap` replay produce meaningful rates, and keeps the engine free of `time.time()` side effects. Top-N is served by `collections.Counter.most_common()` (sort at query time) rather than a maintained heap — simpler, with no staleness bugs, and adequate for the PRD's target throughput.
 
 ## Performance Considerations
 

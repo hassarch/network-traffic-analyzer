@@ -7,7 +7,7 @@ A production-quality network traffic analyzer that captures live network packets
 - [x] Phase 0: Project scaffolding ✓
 - [x] Phase 1: Packet capture (MVP) ✓
 - [x] Phase 2: Protocol parsing (Ethernet, IP, TCP, UDP, ICMP, DNS, HTTP) ✓
-- [ ] Phase 3: Statistics & aggregation
+- [x] Phase 3: Statistics & aggregation ✓
 - [ ] Phase 4: Terminal dashboard
 - [ ] Phase 5: Anomaly detection & alerts
 - [ ] Phase 6: Web dashboard (optional)
@@ -33,6 +33,18 @@ A production-quality network traffic analyzer that captures live network packets
 - Malformed/truncated frames are logged at DEBUG and skipped, never fatal
 - Parsing is fully decoupled from capture, so it is unit-tested without live traffic
 - Verbose capture mode prints a rich one-line summary per packet
+
+### Phase 3 - Statistics & Aggregation
+- Incremental stats engine (`analysis/stats.py`) that consumes `PacketEvent`s
+- Totals and per-protocol breakdown (packets and bytes)
+- Top talkers ranked by bytes (attributed to both endpoints)
+- Top ports ranked by distinct connection count
+- Active flows table keyed by a direction-independent 5-tuple, with a coarse
+  TCP state machine (SYN_SENT → ESTABLISHED → CLOSING/CLOSED/RESET)
+- Rolling packets/bytes-per-second rate over a sliding time window
+- Fully decoupled from capture (events in, stats out) and unit-tested with
+  synthetic sequences
+- `--stats` CLI flag prints an aggregated summary at the end of a capture
 
 ## Requirements
 
@@ -95,6 +107,9 @@ sudo python -m capture.sniffer --interface eth0 --filter "host 192.168.1.1"
 
 # Verbose mode (print each packet)
 sudo python -m capture.sniffer --interface eth0 --verbose
+
+# Aggregate traffic statistics and print a summary at the end
+python -m capture.sniffer --pcap tests/fixtures/sample.pcap --stats
 ```
 
 **Finding Your Interface:**
