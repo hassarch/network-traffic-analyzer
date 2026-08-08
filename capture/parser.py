@@ -53,6 +53,15 @@ _HTTP_METHODS = (
     b"CONNECT",
 )
 
+# Form field names that signal a plaintext credential in a query string or body.
+# Used only to *flag* that credentials traversed the wire in the clear; the
+# detector never captures, decodes, or logs the credential values themselves.
+_CRED_FORM_MARKERS = (b"password=", b"passwd=", b"pwd=")
+
+# Bytes of payload scanned for credential markers (covers request line, headers,
+# and a small POST body without reading arbitrarily large payloads).
+_CRED_SCAN_BYTES = 4096
+
 # Ordered TCP flag bit -> canonical name. Order matters so formatted output is
 # stable (e.g. always "SYN,ACK", never "ACK,SYN").
 _TCP_FLAGS: tuple[tuple[int, str], ...] = (
@@ -92,6 +101,10 @@ class PacketEvent:
         dns_qr: ``False`` for a DNS query, ``True`` for a response.
         http_method: HTTP request method (e.g. ``"GET"``) if detected.
         http_host: HTTP ``Host`` header value if detected.
+        http_credentials: A short, non-sensitive label naming the *kind* of
+            plaintext credential observed in an unencrypted HTTP request (e.g.
+            ``"basic-auth"``, ``"form-password"``). Never contains the credential
+            value itself. ``None`` when no plaintext credential was seen.
     """
 
     timestamp: float
@@ -110,6 +123,7 @@ class PacketEvent:
     dns_qr: bool | None = None
     http_method: str | None = None
     http_host: str | None = None
+    http_credentials: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return a plain ``dict`` representation (handy for JSON/logging)."""
@@ -127,6 +141,8 @@ class PacketEvent:
         if self.http_method:
             host = self.http_host or ""
             extra = f" {self.http_method} {host}".rstrip()
+            if self.http_credentials:
+                extra += f" !creds:{self.http_credentials}"
         elif self.dns_qname:
             direction = "resp" if self.dns_qr else "query"
             extra = f" {direction} {self.dns_qname}"
@@ -155,13 +171,39 @@ def format_tcp_flags(flags: int) -> str:
     return ",".join(name for bit, name in _TCP_FLAGS if flags & bit)
 
 
+def _detect_http_credentials(head: bytes) -> str | None:
+    """Flag plaintext credentials in an unencrypted HTTP request head.
+
+    This is an intentionally shallow, *educational* check whose sole purpose is
+    to demonstrate why unencrypted HTTP is unsafe. It returns only a short label
+    naming the *kind* of credential seen; it never captures, decodes, or returns
+    the credential value itself, so no secret material enters an event or a log.
+
+    Args:
+        head: The leading bytes of the TCP payload (request line + headers, and
+            possibly a short body).
+
+    Returns:
+        ``"basic-auth"`` if an HTTP Basic ``Authorization`` header is present,
+        ``"form-password"`` if a password form field appears in the query string
+        or body, or ``None`` if neither is detected.
+    """
+    lowered = head.lower()
+    if b"authorization: basic " in lowered:
+        return "basic-auth"
+    if any(marker in lowered for marker in _CRED_FORM_MARKERS):
+        return "form-password"
+    return None
+
+
 def _extract_http(
     payload: bytes, src_port: int | None, dst_port: int | None
-) -> tuple[str | None, str | None]:
+) -> tuple[str | None, str | None, str | None]:
     """Best-effort parse of a plaintext HTTP request from a TCP payload.
 
-    Only request lines are parsed (method + ``Host`` header); this is an
-    educational, plaintext-only feature and intentionally shallow.
+    Only request lines are parsed (method + ``Host`` header) plus a shallow,
+    label-only credential check; this is an educational, plaintext-only feature
+    and intentionally shallow.
 
     Args:
         payload: The raw TCP payload bytes.
@@ -169,18 +211,19 @@ def _extract_http(
         dst_port: TCP destination port.
 
     Returns:
-        A ``(method, host)`` tuple; either element may be ``None``.
+        A ``(method, host, credentials)`` tuple; any element may be ``None``.
+        ``credentials`` is a non-sensitive label, never a credential value.
     """
     looks_httpish = (src_port in HTTP_PORTS) or (dst_port in HTTP_PORTS)
     if not looks_httpish or not payload:
-        return None, None
+        return None, None, None
 
     # Only inspect the head of the payload; a request line is short.
     head = payload[:512]
     first_line, _, rest = head.partition(b"\r\n")
     parts = first_line.split(b" ")
     if len(parts) < 2 or parts[0] not in _HTTP_METHODS:
-        return None, None
+        return None, None, None
     method = parts[0].decode("ascii", "replace")
 
     host: str | None = None
@@ -188,7 +231,11 @@ def _extract_http(
         if line[:5].lower() == b"host:":
             host = line[5:].strip().decode("ascii", "replace")
             break
-    return method, host
+
+    # Credential scan gets a wider window so a POST body (which follows the
+    # blank header line) is covered as well as the request line and headers.
+    credentials = _detect_http_credentials(payload[:_CRED_SCAN_BYTES])
+    return method, host, credentials
 
 
 def _decode_qname(raw: object) -> str:
@@ -237,11 +284,14 @@ def _classify_and_ports(
         event.protocol = "TCP"
         # Opportunistic plaintext HTTP.
         if packet.haslayer(Raw):
-            method, host = _extract_http(bytes(packet[Raw].load), event.src_port, event.dst_port)
+            method, host, credentials = _extract_http(
+                bytes(packet[Raw].load), event.src_port, event.dst_port
+            )
             if method is not None:
                 event.protocol = "HTTP"
                 event.http_method = method
                 event.http_host = host
+                event.http_credentials = credentials
     elif packet.haslayer(UDP):
         udp = packet[UDP]
         event.src_port = int(udp.sport)

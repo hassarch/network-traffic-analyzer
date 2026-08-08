@@ -16,10 +16,18 @@ alerts:
 
   # Traffic spike detection
   traffic_spike_multiplier: 3  # Multiple of EMA before alerting
+  traffic_spike_min_pps: 10    # Floor on the EMA before spike detection arms
+  ema_alpha: 0.3               # Smoothing factor (0..1) for the pps EMA
 
   # Failed connection detection
   failed_connection_threshold: 10  # Number of failed attempts before alerting
   failed_connection_window_sec: 10 # Time window in seconds
+
+  # Plaintext credential detection (educational; unencrypted HTTP only)
+  detect_credentials: true
+
+  # Suppress duplicate alerts of the same (type, source) within this many seconds
+  alert_cooldown_sec: 30
 
 # Logging configuration
 logging:

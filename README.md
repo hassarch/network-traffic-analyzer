@@ -2,9 +2,19 @@
 
 A production-quality network traffic analyzer that captures live network packets, parses protocol headers, and presents real-time statistics, visualizations, and anomaly alerts.
 
-**Current Version:** v0.2.0 (Phase 1 Complete)
+**Current Version:** v0.5.0 (Phase 5 in progress)
 
-📖 **[Quick Start Guide](QUICKSTART.md)** - Get up and running in 5 minutes!
+---
+
+## 🚀 Quick Links
+
+- 📖 **[Getting Started](docs/GETTING_STARTED.md)** - Start here!
+- ⚡ **[Quick Start Guide](docs/QUICKSTART.md)** - 5-minute setup
+- 📘 **[How to Run](docs/HOW_TO_RUN.md)** - Complete usage guide
+- 🏗️ **[Architecture](docs/ARCHITECTURE.md)** - Design details
+- 🤝 **[Contributing](docs/CONTRIBUTING.md)** - Development guide
+
+---
 
 ## Features (Current Status)
 
@@ -169,13 +179,15 @@ ifconfig
 - Press `Ctrl+C` to stop capture gracefully
 - Statistics will be printed automatically on exit
 
-## Development
+## Documentation
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and workflow.
-
-## Architecture
-
-See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed design documentation.
+- **[Getting Started](docs/GETTING_STARTED.md)** - First-time user guide
+- **[Quick Start](docs/QUICKSTART.md)** - 5-minute setup
+- **[How to Run](docs/HOW_TO_RUN.md)** - Complete usage guide
+- **[Architecture](docs/ARCHITECTURE.md)** - System design
+- **[Contributing](docs/CONTRIBUTING.md)** - Development guide
+- **[Changelog](docs/CHANGELOG.md)** - Version history
+- **[Project Documents](docs/project/)** - PRD and build notes
 
 ## Testing
 
@@ -187,6 +199,28 @@ pytest
 pytest --cov=. --cov-report=html
 ```
 
+## Project Structure
+
+```
+network-traffic-analyzer/
+├── capture/              # Packet capture and parsing
+├── analysis/             # Statistics and anomaly detection
+├── dashboard/            # Terminal UI
+├── storage/              # Data persistence (future)
+├── api/                  # Web API (future)
+├── config/               # Configuration files
+├── tests/                # Test suite
+├── docs/                 # Documentation
+│   ├── GETTING_STARTED.md    # Start here!
+│   ├── QUICKSTART.md         # 5-minute guide
+│   ├── HOW_TO_RUN.md        # Complete usage
+│   ├── ARCHITECTURE.md       # Design docs
+│   ├── CONTRIBUTING.md       # Dev guide
+│   ├── CHANGELOG.md          # Version history
+│   └── project/              # PRD and build notes
+└── README.md             # This file
+```
+
 ## Legal & Ethical Use
 
 ⚠️ **IMPORTANT**: This tool must only be used on networks you own or have explicit written permission to monitor. Unauthorized network monitoring may be illegal in your jurisdiction.
@@ -194,7 +228,3 @@ pytest --cov=. --cov-report=html
 ## License
 
 *To be determined*
-
-## Changelog
-
-See [CHANGELOG.md](CHANGELOG.md) for version history.
