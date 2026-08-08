@@ -5,7 +5,7 @@ Thank you for your interest in contributing! This document provides guidelines a
 ## Development Setup
 
 ### Prerequisites
-- Python 3.9 or higher
+- Python 3.10 or higher
 - Git
 - Root/administrator privileges (for packet capture testing)
 
@@ -25,7 +25,7 @@ Thank you for your interest in contributing! This document provides guidelines a
 
 3. **Install dependencies**
    ```bash
-   pip install -r requirements.txt
+   pip install -e ".[dev,terminal]"
    ```
 
 4. **Install pre-commit hooks**
@@ -96,14 +96,14 @@ test: add unit tests for port scan detection
 ```python
 def parse_packet(raw_bytes: bytes, timestamp: float) -> PacketEvent:
     """Parse raw packet bytes into a PacketEvent.
-    
+
     Args:
         raw_bytes: Raw packet data
         timestamp: Packet capture timestamp
-        
+
     Returns:
         Parsed PacketEvent object
-        
+
     Raises:
         PacketParseError: If packet is malformed
     """
@@ -149,7 +149,7 @@ def test_parse_tcp_packet():
     """Test TCP packet parsing with valid input."""
     raw_bytes = b"..."  # Known TCP packet bytes
     result = parse_tcp_packet(raw_bytes)
-    
+
     assert result.protocol == "TCP"
     assert result.src_port == 80
     assert result.dst_port == 12345

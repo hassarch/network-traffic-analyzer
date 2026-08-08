@@ -25,8 +25,8 @@ A production-quality network traffic analyzer that captures live network packets
 
 ## Requirements
 
-- Python 3.9+
-- Root/administrator privileges (required for packet capture)
+- Python 3.10+
+- Root/administrator privileges (required for live packet capture)
 - Supported platforms: Linux (primary), macOS (stretch goal)
 
 ## Installation
@@ -40,8 +40,8 @@ cd network-traffic-analyzer
 python3 -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
 
-# Install dependencies
-pip install -r requirements.txt
+# Install the package (runtime deps) plus dev + terminal extras
+pip install -e ".[dev,terminal]"
 
 # Install pre-commit hooks (for development)
 pre-commit install
