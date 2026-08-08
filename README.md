@@ -2,6 +2,10 @@
 
 A production-quality network traffic analyzer that captures live network packets, parses protocol headers, and presents real-time statistics, visualizations, and anomaly alerts.
 
+**Current Version:** v0.2.0 (Phase 1 Complete)
+
+📖 **[Quick Start Guide](QUICKSTART.md)** - Get up and running in 5 minutes!
+
 ## Features (Current Status)
 
 - [x] Phase 0: Project scaffolding ✓
