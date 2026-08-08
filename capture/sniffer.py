@@ -1,302 +1,347 @@
-"""Packet capture engine.
+"""Network packet capture module.
 
-Provides a thin wrapper around Scapy for two capture sources:
-
-* **Live capture** from a named network interface (requires elevated
-  privileges on most platforms).
-* **Offline capture** by reading a previously recorded ``.pcap`` file, which
-  needs no special privileges and is what the unit tests exercise.
-
-The public entry point is :class:`PacketSniffer`. A command-line interface is
-also exposed via ``python -m capture.sniffer`` (see :func:`main`).
+This module provides functionality to capture network packets from live interfaces
+or read from pcap files using Scapy.
 """
 
-from __future__ import annotations
-
-import argparse
-import errno
+import os
 import signal
 import sys
-from collections.abc import Callable
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Callable, Optional
 
-from scapy.error import Scapy_Exception
-
-if TYPE_CHECKING:
-    from types import FrameType
-
-# Type alias for a per-packet callback. Scapy packets are ``scapy.packet.Packet``
-# instances, but we keep the annotation loose so the callback signature does not
-# leak Scapy internals to callers who only need ``len(pkt)`` / ``pkt.time``.
-PacketCallback = Callable[[object], None]
-
-# Exit code used when capture cannot start because of insufficient privileges.
-EXIT_PERMISSION = 2
-
-
-class PrivilegeError(RuntimeError):
-    """Raised when live capture is attempted without sufficient privileges."""
+from scapy.all import AsyncSniffer, Packet, PcapReader
 
 
 @dataclass
 class CaptureStats:
-    """Running totals accumulated while a capture is in progress.
+    """Statistics for packet capture session."""
 
-    Attributes:
-        packet_count: Number of packets seen so far.
-        byte_count: Total wire length (in bytes) of all packets seen so far.
+    packets_captured: int = 0
+    packets_dropped: int = 0
+    bytes_captured: int = 0
+    start_time: float = 0.0
+    last_packet_time: float = 0.0
+
+
+class PrivilegeError(Exception):
+    """Raised when insufficient privileges for packet capture."""
+
+
+class CaptureEngine:
+    """Network packet capture engine.
+
+    Supports both live capture from network interfaces and reading from pcap files.
+    Handles privilege checking, signal handling for graceful shutdown, and provides
+    basic capture statistics.
     """
 
-    packet_count: int = 0
-    byte_count: int = 0
+    def __init__(
+        self,
+        interface: Optional[str] = None,
+        pcap_file: Optional[Path] = None,
+        packet_callback: Optional[Callable[[Packet], None]] = None,
+        filter_str: str = "",
+    ) -> None:
+        """Initialize capture engine.
 
-    def record(self, length: int) -> None:
-        """Account for a single packet of ``length`` bytes."""
-        self.packet_count += 1
-        self.byte_count += length
-
-
-@dataclass
-class PacketSniffer:
-    """Capture packets from a live interface or a ``.pcap`` file.
-
-    Exactly one capture source should be configured: ``interface`` for live
-    capture, or ``pcap_path`` for offline reading. If both are supplied,
-    ``pcap_path`` takes precedence (offline mode).
-
-    Args:
-        interface: Name of the network interface to capture from (live mode).
-        pcap_path: Path to a ``.pcap`` file to read (offline mode).
-        bpf_filter: Optional BPF-style capture filter (e.g. ``"tcp port 80"``).
-        count: Stop after this many packets. ``0`` (the default) means capture
-            until stopped.
-        callback: Optional function invoked once per captured packet. It
-            receives the raw Scapy packet.
-    """
-
-    interface: str | None = None
-    pcap_path: str | None = None
-    bpf_filter: str | None = None
-    count: int = 0
-    callback: PacketCallback | None = None
-
-    stats: CaptureStats = field(default_factory=CaptureStats, init=False)
-    _stop_requested: bool = field(default=False, init=False)
-
-    def _handle_packet(self, packet: object) -> None:
-        """Update stats and invoke the user callback for one packet."""
-        self.stats.record(len(packet))  # type: ignore[arg-type]
-        if self.callback is not None:
-            self.callback(packet)
-
-    def _should_stop(self, _packet: object) -> bool:
-        """Predicate passed to Scapy so an external stop request halts sniffing."""
-        return self._stop_requested
-
-    def request_stop(self) -> None:
-        """Ask an in-progress live capture to stop at the next opportunity."""
-        self._stop_requested = True
-
-    def read_pcap(self) -> CaptureStats:
-        """Read all packets from :attr:`pcap_path` and return capture stats.
-
-        Returns:
-            The accumulated :class:`CaptureStats`.
+        Args:
+            interface: Network interface name (e.g., 'eth0', 'en0'). Required for live capture.
+            pcap_file: Path to pcap file to read. Mutually exclusive with interface.
+            packet_callback: Function called for each captured packet.
+            filter_str: BPF filter string (e.g., 'tcp port 80').
 
         Raises:
-            ValueError: If no ``pcap_path`` was configured.
-            FileNotFoundError: If the file does not exist.
-            Scapy_Exception: If the file is not a valid capture file.
+            ValueError: If both or neither interface and pcap_file are provided.
         """
-        if not self.pcap_path:
-            msg = "read_pcap() requires pcap_path to be set"
+        if (interface is None) == (pcap_file is None):
+            msg = "Must provide exactly one of: interface or pcap_file"
             raise ValueError(msg)
 
-        # Import lazily so importing this module stays cheap and so the
-        # privilege-free offline path does not pull in live-capture machinery
-        # until it is actually needed. Importing ``scapy.layers.all`` also
-        # registers the link-layer type handlers, so ``PcapReader`` decodes
-        # Ethernet/IP/TCP rather than falling back to opaque Raw packets.
-        import scapy.layers.all  # noqa: F401
-        from scapy.utils import PcapReader
+        self.interface = interface
+        self.pcap_file = pcap_file
+        self.packet_callback = packet_callback
+        self.filter_str = filter_str
 
-        with PcapReader(self.pcap_path) as reader:
-            for packet in reader:
-                if self._stop_requested:
-                    break
-                self._handle_packet(packet)
-                if self.count and self.stats.packet_count >= self.count:
-                    break
-        return self.stats
+        self.stats = CaptureStats()
+        self.sniffer: Optional[AsyncSniffer] = None
+        self._running = False
+        self._setup_signal_handlers()
 
-    def sniff_live(self) -> CaptureStats:
-        """Capture packets live from :attr:`interface` and return capture stats.
+    def _setup_signal_handlers(self) -> None:
+        """Set up signal handlers for graceful shutdown."""
+        signal.signal(signal.SIGINT, self._signal_handler)
+        signal.signal(signal.SIGTERM, self._signal_handler)
+
+    def _signal_handler(self, signum: int, _frame: object) -> None:
+        """Handle shutdown signals.
+
+        Args:
+            signum: Signal number.
+            _frame: Current stack frame (unused).
+        """
+        print(f"\n[INFO] Received signal {signum}, stopping capture...")
+        self.stop()
+
+    @staticmethod
+    def check_privileges() -> bool:
+        """Check if running with sufficient privileges for packet capture.
 
         Returns:
-            The accumulated :class:`CaptureStats`.
+            True if running with root/admin privileges, False otherwise.
+        """
+        return os.geteuid() == 0
+
+    @staticmethod
+    def require_privileges() -> None:
+        """Check privileges and exit with error message if insufficient.
 
         Raises:
-            ValueError: If no ``interface`` was configured.
-            PrivilegeError: If capture fails because of insufficient privileges.
+            PrivilegeError: If not running with sufficient privileges.
         """
-        if not self.interface:
-            msg = "sniff_live() requires interface to be set"
+        if not CaptureEngine.check_privileges():
+            msg = (
+                "Packet capture requires root/administrator privileges.\n"
+                "Please run with sudo:\n"
+                "  sudo python -m capture.sniffer --interface <interface>"
+            )
+            raise PrivilegeError(msg)
+
+    def _packet_handler(self, packet: Packet) -> None:
+        """Internal packet handler that updates stats and calls user callback.
+
+        Args:
+            packet: Captured packet.
+        """
+        self.stats.packets_captured += 1
+        self.stats.bytes_captured += len(packet)
+        self.stats.last_packet_time = time.time()
+
+        if self.packet_callback:
+            try:
+                self.packet_callback(packet)
+            except Exception as e:
+                print(f"[ERROR] Error in packet callback: {e}", file=sys.stderr)
+
+    def start_live_capture(self) -> None:
+        """Start capturing packets from live network interface.
+
+        Raises:
+            PrivilegeError: If insufficient privileges.
+            RuntimeError: If capture is already running.
+        """
+        if self._running:
+            msg = "Capture already running"
+            raise RuntimeError(msg)
+
+        if self.interface is None:
+            msg = "No interface specified for live capture"
             raise ValueError(msg)
 
-        from scapy.sendrecv import sniff
+        self.require_privileges()
+
+        print(f"[INFO] Starting capture on interface: {self.interface}")
+        if self.filter_str:
+            print(f"[INFO] Using BPF filter: {self.filter_str}")
+
+        self.stats.start_time = time.time()
+        self._running = True
+
+        # Use AsyncSniffer for non-blocking capture
+        self.sniffer = AsyncSniffer(
+            iface=self.interface,
+            prn=self._packet_handler,
+            filter=self.filter_str if self.filter_str else None,
+            store=False,  # Don't store packets in memory
+        )
+
+        self.sniffer.start()
+        from datetime import timezone
+
+        now = datetime.now(tz=timezone.utc)
+        print(f"[INFO] Capture started at {now.strftime('%Y-%m-%d %H:%M:%S')}")
+
+    def read_pcap_file(self) -> None:
+        """Read and process packets from a pcap file.
+
+        Raises:
+            FileNotFoundError: If pcap file doesn't exist.
+            RuntimeError: If capture is already running.
+        """
+        if self._running:
+            msg = "Capture already running"
+            raise RuntimeError(msg)
+
+        if self.pcap_file is None:
+            msg = "No pcap file specified"
+            raise ValueError(msg)
+
+        if not self.pcap_file.exists():
+            msg = f"Pcap file not found: {self.pcap_file}"
+            raise FileNotFoundError(msg)
+
+        print(f"[INFO] Reading packets from: {self.pcap_file}")
+        self.stats.start_time = time.time()
+        self._running = True
 
         try:
-            sniff(
-                iface=self.interface,
-                filter=self.bpf_filter,
-                prn=self._handle_packet,
-                stop_filter=self._should_stop,
-                count=self.count,
-                store=False,
-            )
-        except PermissionError as exc:
-            raise self._privilege_error() from exc
-        except OSError as exc:
-            # libpcap surfaces "Operation not permitted" as EPERM/EACCES here on
-            # some platforms rather than as a Python PermissionError.
-            if exc.errno in (errno.EPERM, errno.EACCES):
-                raise self._privilege_error() from exc
+            with PcapReader(str(self.pcap_file)) as pcap_reader:
+                for packet in pcap_reader:
+                    if not self._running:
+                        break
+                    self._packet_handler(packet)
+
+            elapsed = time.time() - self.stats.start_time
+            print(f"\n[INFO] Finished reading pcap file in {elapsed:.2f} seconds")
+            self.print_stats()
+
+        except Exception as e:
+            print(f"[ERROR] Error reading pcap file: {e}", file=sys.stderr)
             raise
-        except Scapy_Exception as exc:
-            # Scapy wraps some backend permission failures in its own exception.
-            if "permitted" in str(exc).lower() or "permission" in str(exc).lower():
-                raise self._privilege_error() from exc
-            raise
-        return self.stats
+        finally:
+            self._running = False
 
-    def _privilege_error(self) -> PrivilegeError:
-        """Build a :class:`PrivilegeError` with an actionable message."""
-        msg = (
-            f"Insufficient privileges to capture on interface '{self.interface}'. "
-            "Live capture requires elevated privileges - try running with sudo "
-            "(e.g. 'sudo python -m capture.sniffer --interface "
-            f"{self.interface}'), or read from a .pcap file with --read instead."
-        )
-        return PrivilegeError(msg)
+    def stop(self) -> None:
+        """Stop packet capture and print final statistics."""
+        if not self._running:
+            return
 
-    def run(self) -> CaptureStats:
-        """Dispatch to offline or live capture based on configured source."""
-        if self.pcap_path:
-            return self.read_pcap()
-        return self.sniff_live()
+        self._running = False
+
+        if self.sniffer:
+            self.sniffer.stop()
+            self.sniffer = None
+
+        print("\n[INFO] Capture stopped")
+        self.print_stats()
+
+    def print_stats(self) -> None:
+        """Print capture statistics."""
+        elapsed = time.time() - self.stats.start_time if self.stats.start_time > 0 else 0
+
+        print("\n" + "=" * 60)
+        print("CAPTURE STATISTICS")
+        print("=" * 60)
+        print(f"Packets captured:  {self.stats.packets_captured:,}")
+        print(f"Bytes captured:    {self.stats.bytes_captured:,}")
+        print(f"Duration:          {elapsed:.2f} seconds")
+
+        if elapsed > 0:
+            pps = self.stats.packets_captured / elapsed
+            mbps = (self.stats.bytes_captured * 8) / (elapsed * 1_000_000)
+            print(f"Packets/second:    {pps:.2f}")
+            print(f"Throughput:        {mbps:.2f} Mbps")
+
+        print("=" * 60)
+
+    def is_running(self) -> bool:
+        """Check if capture is currently running.
+
+        Returns:
+            True if capture is active, False otherwise.
+        """
+        return self._running
 
 
-def _format_packet(index: int, packet: object) -> str:
-    """Render one captured packet as a single human-readable console line."""
-    # ``packet.time`` is a Decimal/float epoch timestamp set by Scapy.
-    timestamp = float(getattr(packet, "time", 0.0))
-    length = len(packet)  # type: ignore[arg-type]
-    summary = packet.summary() if hasattr(packet, "summary") else ""
-    return f"[{index:>6}] ts={timestamp:.6f} len={length:>5}B  {summary}"
+def print_packet_info(packet: Packet) -> None:
+    """Print basic packet information.
+
+    Args:
+        packet: Packet to display.
+    """
+    from datetime import timezone
+
+    timestamp = datetime.now(tz=timezone.utc).strftime("%H:%M:%S.%f")[:-3]
+    length = len(packet)
+    print(f"[{timestamp}] Packet captured: {length} bytes")
 
 
-def _install_signal_handlers(sniffer: PacketSniffer) -> None:
-    """Wire SIGINT/SIGTERM to request a clean stop of ``sniffer``."""
+def main() -> None:
+    """CLI entry point for packet capture."""
+    import argparse
 
-    def _handler(_signum: int, _frame: FrameType | None) -> None:
-        print("\nStop requested, shutting down capture...", file=sys.stderr)
-        sniffer.request_stop()
-
-    signal.signal(signal.SIGINT, _handler)
-    # SIGTERM is not available on all platforms (e.g. some Windows configs).
-    if hasattr(signal, "SIGTERM"):
-        signal.signal(signal.SIGTERM, _handler)
-
-
-def build_arg_parser() -> argparse.ArgumentParser:
-    """Construct the argument parser for the CLI entry point."""
     parser = argparse.ArgumentParser(
-        prog="capture.sniffer",
-        description="Capture network packets from an interface or a .pcap file.",
+        description="Network Traffic Analyzer - Packet Capture",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  # Capture from interface
+  sudo python -m capture.sniffer --interface eth0
+
+  # Capture with BPF filter
+  sudo python -m capture.sniffer --interface eth0 --filter "tcp port 80"
+
+  # Read from pcap file (no sudo required)
+  python -m capture.sniffer --pcap sample.pcap
+
+  # Capture with packet details
+  sudo python -m capture.sniffer --interface eth0 --verbose
+        """,
     )
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument(
+
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument(
         "-i",
         "--interface",
-        help="Network interface to capture from (live mode; needs privileges).",
+        type=str,
+        help="Network interface to capture from (e.g., eth0, en0)",
     )
-    source.add_argument(
-        "-r",
-        "--read",
-        dest="pcap_path",
-        metavar="FILE",
-        help="Read packets from a .pcap file instead of live capture.",
+    group.add_argument(
+        "-p",
+        "--pcap",
+        type=Path,
+        help="Pcap file to read",
     )
+
     parser.add_argument(
         "-f",
         "--filter",
-        dest="bpf_filter",
-        default=None,
-        help='BPF capture filter, e.g. "tcp port 80" (live mode).',
+        type=str,
+        default="",
+        help="BPF filter string (e.g., 'tcp port 80')",
     )
+
     parser.add_argument(
-        "-c",
-        "--count",
-        type=int,
-        default=0,
-        help="Stop after N packets (0 = unlimited).",
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="Print packet details",
     )
-    return parser
 
+    args = parser.parse_args()
 
-def main(argv: list[str] | None = None) -> int:
-    """CLI entry point: capture packets and print count/metadata to console.
-
-    Args:
-        argv: Optional argument list (defaults to ``sys.argv[1:]``).
-
-    Returns:
-        Process exit code (``0`` on success, ``EXIT_PERMISSION`` on privilege
-        failure, ``1`` on other capture errors).
-    """
-    parser = build_arg_parser()
-    args = parser.parse_args(argv)
-
-    printed = 0
-
-    def _print_packet(packet: object) -> None:
-        nonlocal printed
-        print(_format_packet(printed, packet))
-        printed += 1
-
-    sniffer = PacketSniffer(
-        interface=args.interface,
-        pcap_path=args.pcap_path,
-        bpf_filter=args.bpf_filter,
-        count=args.count,
-        callback=_print_packet,
-    )
-    _install_signal_handlers(sniffer)
-
-    if args.pcap_path:
-        print(f"Reading packets from {args.pcap_path} ...", file=sys.stderr)
-    else:
-        print(f"Capturing on interface {args.interface} (Ctrl-C to stop) ...", file=sys.stderr)
+    # Set up packet callback if verbose mode
+    callback = print_packet_info if args.verbose else None
 
     try:
-        stats = sniffer.run()
-    except PrivilegeError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return EXIT_PERMISSION
-    except FileNotFoundError:
-        print(f"error: no such file: {args.pcap_path}", file=sys.stderr)
-        return 1
-    except (Scapy_Exception, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
+        engine = CaptureEngine(
+            interface=args.interface,
+            pcap_file=args.pcap,
+            packet_callback=callback,
+            filter_str=args.filter,
+        )
 
-    print(
-        f"\nCaptured {stats.packet_count} packets, {stats.byte_count} bytes total.",
-        file=sys.stderr,
-    )
-    return 0
+        if args.interface:
+            engine.start_live_capture()
+            # Keep running until interrupted
+            try:
+                while engine.is_running():
+                    time.sleep(1)
+            except KeyboardInterrupt:
+                pass
+        else:
+            engine.read_pcap_file()
+
+    except PrivilegeError as e:
+        print(f"[ERROR] {e}", file=sys.stderr)
+        sys.exit(1)
+    except Exception as e:
+        print(f"[ERROR] {e}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

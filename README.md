@@ -4,8 +4,8 @@ A production-quality network traffic analyzer that captures live network packets
 
 ## Features (Current Status)
 
-- [x] Phase 0: Project scaffolding
-- [x] Phase 1: Packet capture (MVP) — live capture + `.pcap` reading, CLI
+- [x] Phase 0: Project scaffolding ✓
+- [x] Phase 1: Packet capture (MVP) ✓
 - [ ] Phase 2: Protocol parsing (Ethernet, IP, TCP, UDP, ICMP, DNS, HTTP)
 - [ ] Phase 3: Statistics & aggregation
 - [ ] Phase 4: Terminal dashboard
@@ -13,6 +13,15 @@ A production-quality network traffic analyzer that captures live network packets
 - [ ] Phase 6: Web dashboard (optional)
 - [ ] Phase 7: Export, filtering, config
 - [ ] Phase 8: Production polish
+
+### Phase 1 - Packet Capture
+- Live packet capture from network interfaces using Scapy
+- Read and analyze packets from .pcap files
+- BPF filter support for targeted capture
+- Privilege checking with clear error messages
+- Signal handling for graceful shutdown (SIGINT, SIGTERM)
+- Real-time capture statistics (packets, bytes, throughput)
+- CLI interface with multiple options
 
 ## Requirements
 
@@ -40,34 +49,58 @@ pre-commit install
 
 ## Quick Start
 
-Read packets from the bundled sample capture (no privileges required):
-
 ```bash
-python -m capture.sniffer --read tests/fixtures/sample.pcap
-```
+# Read packets from a sample pcap file (no sudo required)
+python -m capture.sniffer --pcap tests/fixtures/sample.pcap
 
-Capture live from an interface (requires root/admin; Ctrl-C to stop):
-
-```bash
+# Capture live traffic (requires root/sudo)
 sudo python -m capture.sniffer --interface eth0
+
+# Capture with verbose output
+sudo python -m capture.sniffer --interface eth0 --verbose
+
+# Capture with BPF filter
+sudo python -m capture.sniffer --interface eth0 --filter "tcp port 80"
 ```
 
 ## Usage
 
-```
-python -m capture.sniffer (--interface IFACE | --read FILE) [--filter BPF] [--count N]
+### Packet Capture
 
-  -i, --interface IFACE   Capture live from a network interface (needs privileges)
-  -r, --read FILE         Read packets from a .pcap file instead of live capture
-  -f, --filter BPF        BPF capture filter, e.g. "tcp port 80" (live mode)
-  -c, --count N           Stop after N packets (0 = unlimited)
+The capture module provides both live network capture and pcap file reading:
+
+```bash
+# Basic live capture
+sudo python -m capture.sniffer --interface <interface_name>
+
+# Read from pcap file
+python -m capture.sniffer --pcap path/to/file.pcap
+
+# With BPF filter (capture only HTTP traffic)
+sudo python -m capture.sniffer --interface eth0 --filter "tcp port 80"
+
+# With BPF filter (capture traffic to/from specific host)
+sudo python -m capture.sniffer --interface eth0 --filter "host 192.168.1.1"
+
+# Verbose mode (print each packet)
+sudo python -m capture.sniffer --interface eth0 --verbose
 ```
 
-Each captured packet is printed with its index, timestamp, length, and a
-one-line protocol summary; a running packet/byte total is printed on exit.
-`--interface` and `--read` are mutually exclusive. If live capture is attempted
-without sufficient privileges, the tool exits with a clear error (exit code 2)
-rather than a stack trace.
+**Finding Your Interface:**
+```bash
+# Linux
+ip link show
+# or
+ifconfig
+
+# macOS
+ifconfig
+# Common interfaces: en0 (Wi-Fi), en1 (Ethernet)
+```
+
+**Stop Capture:**
+- Press `Ctrl+C` to stop capture gracefully
+- Statistics will be printed automatically on exit
 
 ## Development
 

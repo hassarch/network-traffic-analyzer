@@ -1,197 +1,269 @@
-"""Unit tests for the packet capture engine (:mod:`capture.sniffer`).
+"""Tests for packet capture module."""
 
-These tests exercise the privilege-free offline path using the checked-in
-``tests/fixtures/sample.pcap`` fixture, plus the CLI and error handling. Live
-capture (``sniff_live``) is validated via mocking so the suite needs no root
-privileges and no real network interface.
-"""
-
-from __future__ import annotations
-
-import errno
+import time
 from pathlib import Path
-from unittest import mock
+from unittest.mock import MagicMock, patch
 
 import pytest
-from scapy.error import Scapy_Exception
+from scapy.all import IP, TCP, Ether, Packet, wrpcap
 
-from capture.sniffer import (
-    EXIT_PERMISSION,
-    CaptureStats,
-    PacketSniffer,
-    PrivilegeError,
-    build_arg_parser,
-    main,
-)
-
-FIXTURE = Path(__file__).parent / "fixtures" / "sample.pcap"
-
-# Known properties of the checked-in fixture (see conftest/fixtures README).
-EXPECTED_PACKETS = 10
-EXPECTED_BYTES = 594
+from capture.sniffer import CaptureEngine, CaptureStats, PrivilegeError
 
 
-@pytest.fixture
-def pcap_path() -> str:
-    """Absolute path to the sample capture, skipping if it is missing."""
-    if not FIXTURE.exists():
-        pytest.skip(f"fixture not found: {FIXTURE}")
-    return str(FIXTURE)
+@pytest.fixture()
+def sample_pcap(tmp_path: Path) -> Path:
+    """Create a sample pcap file for testing.
+
+    Args:
+        tmp_path: Pytest temporary directory fixture.
+
+    Returns:
+        Path to the created pcap file.
+    """
+    pcap_file = tmp_path / "test.pcap"
+
+    # Create sample packets
+    packets = []
+    for i in range(10):
+        pkt = Ether() / IP(dst=f"192.168.1.{i}") / TCP(dport=80 + i, sport=12345)
+        packets.append(pkt)
+
+    wrpcap(str(pcap_file), packets)
+    return pcap_file
 
 
-class TestCaptureStats:
-    """Tests for the :class:`CaptureStats` accumulator."""
-
-    def test_starts_at_zero(self) -> None:
-        stats = CaptureStats()
-        assert stats.packet_count == 0
-        assert stats.byte_count == 0
-
-    def test_record_accumulates(self) -> None:
-        stats = CaptureStats()
-        stats.record(100)
-        stats.record(40)
-        assert stats.packet_count == 2
-        assert stats.byte_count == 140
+def test_capture_stats_initialization() -> None:
+    """Test CaptureStats dataclass initialization."""
+    stats = CaptureStats()
+    assert stats.packets_captured == 0
+    assert stats.packets_dropped == 0
+    assert stats.bytes_captured == 0
+    assert stats.start_time == 0.0
+    assert stats.last_packet_time == 0.0
 
 
-class TestReadPcap:
-    """Tests for the offline ``.pcap`` reading path."""
+def test_capture_engine_requires_interface_or_pcap() -> None:
+    """Test that CaptureEngine requires exactly one of interface or pcap_file."""
+    # Neither provided
+    with pytest.raises(ValueError, match="Must provide exactly one"):
+        CaptureEngine()
 
-    def test_counts_all_packets(self, pcap_path: str) -> None:
-        sniffer = PacketSniffer(pcap_path=pcap_path)
-        stats = sniffer.run()
-        assert stats.packet_count == EXPECTED_PACKETS
-        assert stats.byte_count == EXPECTED_BYTES
-
-    def test_callback_invoked_per_packet(self, pcap_path: str) -> None:
-        seen: list[object] = []
-        sniffer = PacketSniffer(pcap_path=pcap_path, callback=seen.append)
-        sniffer.run()
-        assert len(seen) == EXPECTED_PACKETS
-
-    def test_count_limit_stops_early(self, pcap_path: str) -> None:
-        sniffer = PacketSniffer(pcap_path=pcap_path, count=3)
-        stats = sniffer.run()
-        assert stats.packet_count == 3
-
-    def test_stop_request_halts_reading(self, pcap_path: str) -> None:
-        sniffer = PacketSniffer(pcap_path=pcap_path)
-
-        def _stop_after_first(_packet: object) -> None:
-            sniffer.request_stop()
-
-        sniffer.callback = _stop_after_first
-        stats = sniffer.run()
-        assert stats.packet_count == 1
-
-    def test_missing_file_raises(self) -> None:
-        sniffer = PacketSniffer(pcap_path="/nonexistent/does-not-exist.pcap")
-        with pytest.raises(FileNotFoundError):
-            sniffer.run()
-
-    def test_read_pcap_requires_path(self) -> None:
-        sniffer = PacketSniffer()
-        with pytest.raises(ValueError, match="pcap_path"):
-            sniffer.read_pcap()
+    # Both provided
+    with pytest.raises(ValueError, match="Must provide exactly one"):
+        CaptureEngine(interface="eth0", pcap_file=Path("test.pcap"))
 
 
-class TestSniffLive:
-    """Tests for the live-capture path (Scapy ``sniff`` is mocked)."""
-
-    def test_requires_interface(self) -> None:
-        sniffer = PacketSniffer()
-        with pytest.raises(ValueError, match="interface"):
-            sniffer.sniff_live()
-
-    def test_invokes_scapy_sniff(self) -> None:
-        sniffer = PacketSniffer(interface="eth0", bpf_filter="tcp", count=5)
-        with mock.patch("scapy.sendrecv.sniff") as sniff:
-            sniffer.sniff_live()
-        sniff.assert_called_once()
-        kwargs = sniff.call_args.kwargs
-        assert kwargs["iface"] == "eth0"
-        assert kwargs["filter"] == "tcp"
-        assert kwargs["count"] == 5
-        assert kwargs["store"] is False
-
-    def test_permission_error_becomes_privilege_error(self) -> None:
-        sniffer = PacketSniffer(interface="eth0")
-        with (
-            mock.patch("scapy.sendrecv.sniff", side_effect=PermissionError()),
-            pytest.raises(PrivilegeError, match="privileges"),
-        ):
-            sniffer.sniff_live()
-
-    def test_eperm_oserror_becomes_privilege_error(self) -> None:
-        sniffer = PacketSniffer(interface="eth0")
-        err = OSError(errno.EPERM, "Operation not permitted")
-        with (
-            mock.patch("scapy.sendrecv.sniff", side_effect=err),
-            pytest.raises(PrivilegeError),
-        ):
-            sniffer.sniff_live()
-
-    def test_other_oserror_propagates(self) -> None:
-        sniffer = PacketSniffer(interface="eth0")
-        err = OSError(errno.ENODEV, "No such device")
-        with (
-            mock.patch("scapy.sendrecv.sniff", side_effect=err),
-            pytest.raises(OSError, match="No such device"),
-        ):
-            sniffer.sniff_live()
-
-    def test_scapy_permission_exception_becomes_privilege_error(self) -> None:
-        sniffer = PacketSniffer(interface="eth0")
-        err = Scapy_Exception("Operation not permitted")
-        with (
-            mock.patch("scapy.sendrecv.sniff", side_effect=err),
-            pytest.raises(PrivilegeError),
-        ):
-            sniffer.sniff_live()
+def test_capture_engine_initialization_with_interface() -> None:
+    """Test CaptureEngine initialization with interface."""
+    engine = CaptureEngine(interface="eth0")
+    assert engine.interface == "eth0"
+    assert engine.pcap_file is None
+    assert engine.filter_str == ""
+    assert not engine.is_running()
 
 
-class TestArgParser:
-    """Tests for CLI argument parsing rules."""
-
-    def test_requires_a_source(self) -> None:
-        parser = build_arg_parser()
-        with pytest.raises(SystemExit):
-            parser.parse_args([])
-
-    def test_interface_and_read_are_mutually_exclusive(self) -> None:
-        parser = build_arg_parser()
-        with pytest.raises(SystemExit):
-            parser.parse_args(["--interface", "eth0", "--read", "x.pcap"])
-
-    def test_read_parses(self) -> None:
-        parser = build_arg_parser()
-        args = parser.parse_args(["--read", "x.pcap", "--count", "7"])
-        assert args.pcap_path == "x.pcap"
-        assert args.count == 7
+def test_capture_engine_initialization_with_pcap() -> None:
+    """Test CaptureEngine initialization with pcap file."""
+    pcap_path = Path("test.pcap")
+    engine = CaptureEngine(pcap_file=pcap_path)
+    assert engine.interface is None
+    assert engine.pcap_file == pcap_path
+    assert not engine.is_running()
 
 
-class TestMain:
-    """Tests for the ``main`` CLI entry point end to end."""
+def test_capture_engine_with_filter() -> None:
+    """Test CaptureEngine initialization with BPF filter."""
+    engine = CaptureEngine(interface="eth0", filter_str="tcp port 80")
+    assert engine.filter_str == "tcp port 80"
 
-    def test_read_pcap_prints_and_succeeds(
-        self, pcap_path: str, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        exit_code = main(["--read", pcap_path])
-        assert exit_code == 0
-        out = capsys.readouterr().out
-        # One line per packet on stdout.
-        assert out.count("ts=") == EXPECTED_PACKETS
 
-    def test_missing_file_returns_error(self, capsys: pytest.CaptureFixture[str]) -> None:
-        exit_code = main(["--read", "/nope/missing.pcap"])
-        assert exit_code == 1
-        assert "no such file" in capsys.readouterr().err
+def test_capture_engine_with_callback() -> None:
+    """Test CaptureEngine with packet callback."""
+    callback = MagicMock()
+    engine = CaptureEngine(interface="eth0", packet_callback=callback)
+    assert engine.packet_callback == callback
 
-    def test_privilege_error_returns_permission_code(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        with mock.patch("scapy.sendrecv.sniff", side_effect=PermissionError()):
-            exit_code = main(["--interface", "eth0"])
-        assert exit_code == EXIT_PERMISSION
-        assert "privileges" in capsys.readouterr().err
+
+@patch("capture.sniffer.os.geteuid")
+def test_check_privileges_as_root(mock_geteuid: MagicMock) -> None:
+    """Test privilege checking when running as root."""
+    mock_geteuid.return_value = 0
+    assert CaptureEngine.check_privileges() is True
+
+
+@patch("capture.sniffer.os.geteuid")
+def test_check_privileges_as_normal_user(mock_geteuid: MagicMock) -> None:
+    """Test privilege checking when running as normal user."""
+    mock_geteuid.return_value = 1000
+    assert CaptureEngine.check_privileges() is False
+
+
+@patch("capture.sniffer.os.geteuid")
+def test_require_privileges_raises_when_insufficient(mock_geteuid: MagicMock) -> None:
+    """Test that require_privileges raises PrivilegeError when not root."""
+    mock_geteuid.return_value = 1000
+    with pytest.raises(PrivilegeError, match="requires root/administrator privileges"):
+        CaptureEngine.require_privileges()
+
+
+@patch("capture.sniffer.os.geteuid")
+def test_require_privileges_passes_when_sufficient(mock_geteuid: MagicMock) -> None:
+    """Test that require_privileges doesn't raise when running as root."""
+    mock_geteuid.return_value = 0
+    CaptureEngine.require_privileges()  # Should not raise
+
+
+def test_read_pcap_file(sample_pcap: Path) -> None:
+    """Test reading packets from a pcap file."""
+    packets_received = []
+
+    def callback(packet: Packet) -> None:
+        packets_received.append(packet)
+
+    engine = CaptureEngine(pcap_file=sample_pcap, packet_callback=callback)
+    engine.read_pcap_file()
+
+    assert len(packets_received) == 10
+    assert engine.stats.packets_captured == 10
+    assert engine.stats.bytes_captured > 0
+    assert not engine.is_running()
+
+
+def test_read_pcap_file_nonexistent() -> None:
+    """Test reading from a nonexistent pcap file."""
+    engine = CaptureEngine(pcap_file=Path("/nonexistent/file.pcap"))
+
+    with pytest.raises(FileNotFoundError, match="Pcap file not found"):
+        engine.read_pcap_file()
+
+
+def test_read_pcap_file_without_callback(sample_pcap: Path) -> None:
+    """Test reading pcap file without callback still updates stats."""
+    engine = CaptureEngine(pcap_file=sample_pcap)
+    engine.read_pcap_file()
+
+    assert engine.stats.packets_captured == 10
+    assert engine.stats.bytes_captured > 0
+
+
+def test_packet_handler_updates_stats(sample_pcap: Path) -> None:
+    """Test that packet handler correctly updates statistics."""
+    engine = CaptureEngine(pcap_file=sample_pcap)
+
+    # Create a test packet
+    test_packet = Ether() / IP(dst="192.168.1.1") / TCP(dport=80)
+    packet_size = len(test_packet)
+
+    engine.stats.start_time = time.time()
+    engine._packet_handler(test_packet)
+
+    assert engine.stats.packets_captured == 1
+    assert engine.stats.bytes_captured == packet_size
+    assert engine.stats.last_packet_time > 0
+
+
+def test_packet_handler_with_callback_error(sample_pcap: Path) -> None:
+    """Test that packet handler continues despite callback errors."""
+
+    def failing_callback(_packet: Packet) -> None:
+        msg = "Callback error"
+        raise ValueError(msg)
+
+    engine = CaptureEngine(pcap_file=sample_pcap, packet_callback=failing_callback)
+
+    # Should not raise, but stats should still update
+    test_packet = Ether() / IP(dst="192.168.1.1") / TCP(dport=80)
+    engine._packet_handler(test_packet)
+
+    assert engine.stats.packets_captured == 1
+
+
+def test_capture_engine_cannot_start_twice() -> None:
+    """Test that capture cannot be started when already running."""
+    engine = CaptureEngine(pcap_file=Path("test.pcap"))
+    engine._running = True
+
+    with pytest.raises(RuntimeError, match="already running"):
+        engine.read_pcap_file()
+
+
+@patch("capture.sniffer.os.geteuid")
+@patch("capture.sniffer.AsyncSniffer")
+def test_start_live_capture_requires_privileges(
+    mock_geteuid: MagicMock, mock_sniffer: MagicMock  # noqa: ARG001
+) -> None:
+    """Test that live capture checks for privileges."""
+    mock_geteuid.return_value = 1000  # Non-root
+
+    engine = CaptureEngine(interface="eth0")
+
+    with pytest.raises(PrivilegeError):
+        engine.start_live_capture()
+
+
+@patch("capture.sniffer.AsyncSniffer")
+@patch("capture.sniffer.os.geteuid")
+def test_start_live_capture_with_privileges(
+    mock_geteuid: MagicMock, mock_sniffer_class: MagicMock
+) -> None:
+    """Test starting live capture with sufficient privileges."""
+    mock_geteuid.return_value = 0  # Root
+    mock_sniffer = MagicMock()
+    mock_sniffer_class.return_value = mock_sniffer
+
+    engine = CaptureEngine(interface="eth0")
+    engine.start_live_capture()
+
+    assert engine.is_running()
+    mock_sniffer.start.assert_called_once()
+
+
+@patch("capture.sniffer.AsyncSniffer")
+@patch("capture.sniffer.os.geteuid")
+def test_stop_live_capture(mock_geteuid: MagicMock, mock_sniffer_class: MagicMock) -> None:
+    """Test stopping live capture."""
+    mock_geteuid.return_value = 0
+    mock_sniffer = MagicMock()
+    mock_sniffer_class.return_value = mock_sniffer
+
+    engine = CaptureEngine(interface="eth0")
+    engine.start_live_capture()
+    engine.stop()
+
+    assert not engine.is_running()
+    mock_sniffer.stop.assert_called_once()
+
+
+def test_stop_when_not_running() -> None:
+    """Test that stop() is safe to call when not running."""
+    engine = CaptureEngine(interface="eth0")
+    engine.stop()  # Should not raise
+    assert not engine.is_running()
+
+
+@patch("capture.sniffer.AsyncSniffer")
+@patch("capture.sniffer.os.geteuid")
+def test_capture_with_filter(mock_geteuid: MagicMock, mock_sniffer_class: MagicMock) -> None:
+    """Test that BPF filter is passed to sniffer."""
+    mock_geteuid.return_value = 0
+    mock_sniffer = MagicMock()
+    mock_sniffer_class.return_value = mock_sniffer
+
+    engine = CaptureEngine(interface="eth0", filter_str="tcp port 80")
+    engine.start_live_capture()
+
+    # Verify filter was passed to AsyncSniffer
+    call_kwargs = mock_sniffer_class.call_args[1]
+    assert call_kwargs["filter"] == "tcp port 80"
+
+
+def test_print_stats(sample_pcap: Path, capsys: pytest.CaptureFixture) -> None:
+    """Test that print_stats outputs statistics."""
+    engine = CaptureEngine(pcap_file=sample_pcap)
+    engine.read_pcap_file()
+
+    captured = capsys.readouterr()
+    assert "CAPTURE STATISTICS" in captured.out
+    assert "Packets captured:" in captured.out
+    assert "Bytes captured:" in captured.out
+    assert "Duration:" in captured.out
