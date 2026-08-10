@@ -6,13 +6,30 @@ A production-quality network traffic analyzer that captures live network packets
 
 ---
 
-## 🚀 Quick Links
+## 🚀 Quick Start
+
+```bash
+cd ~/Desktop/Dev/Network-traffic
+source venv/bin/activate
+python -m capture.sniffer --pcap tests/fixtures/sample.pcap --dashboard
+```
+
+**📖 New here?** Start with [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) or [NAVIGATION.md](NAVIGATION.md)
+
+---
+
+## 📚 Documentation
 
 - 📖 **[Getting Started](docs/GETTING_STARTED.md)** - Start here!
-- ⚡ **[Quick Start Guide](docs/QUICKSTART.md)** - 5-minute setup
+- ⚡ **[Quick Start](docs/QUICKSTART.md)** - 5-minute setup
 - 📘 **[How to Run](docs/HOW_TO_RUN.md)** - Complete usage guide
-- 🏗️ **[Architecture](docs/ARCHITECTURE.md)** - Design details
-- 🤝 **[Contributing](docs/CONTRIBUTING.md)** - Development guide
+- 🗺️ **[Navigation Guide](NAVIGATION.md)** - Find anything quickly
+- 📊 **[Project Overview](PROJECT_OVERVIEW.md)** - Complete project info
+- 🏗️ **[Architecture](docs/ARCHITECTURE.md)** - System design
+- 🤝 **[Contributing](docs/CONTRIBUTING.md)** - Developer guide
+- 📝 **[Changelog](docs/CHANGELOG.md)** - Version history
+
+**Complete documentation index:** [docs/README.md](docs/README.md)
 
 ---
 
