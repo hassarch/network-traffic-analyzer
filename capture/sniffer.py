@@ -304,6 +304,7 @@ def _build_callback(
     verbose: bool,
     stats_engine: TrafficStats | None,
     anomaly_detector: object | None = None,
+    packet_collector: list[Packet] | None = None,
     lock: AbstractContextManager[object] | None = None,
 ) -> Callable[[Packet], None] | None:
     """Compose a per-packet callback for the requested output modes.
@@ -317,6 +318,7 @@ def _build_callback(
         verbose: Print a one-line summary per packet.
         stats_engine: If given, feed each parsed event into this engine.
         anomaly_detector: If given, feed each parsed event for anomaly detection.
+        packet_collector: If given, collect raw packets for later export.
         lock: If given, the statistics update is performed while holding this
             context manager. Used by the live dashboard so the capture thread's
             writes don't race the UI thread's snapshot reads.
@@ -325,12 +327,21 @@ def _build_callback(
         A callback suitable for ``CaptureEngine(packet_callback=...)``, or
         ``None`` if no per-packet work is needed.
     """
-    if not verbose and stats_engine is None and anomaly_detector is None:
+    if (
+        not verbose
+        and stats_engine is None
+        and anomaly_detector is None
+        and packet_collector is None
+    ):
         return None
 
     from capture.parser import parse_packet
 
     def _callback(packet: Packet) -> None:
+        # Collect raw packet first if requested
+        if packet_collector is not None:
+            packet_collector.append(packet)
+
         event = parse_packet(packet)
         if event is None:
             if verbose:
@@ -414,10 +425,14 @@ def _run_with_dashboard(args: argparse.Namespace) -> None:
     # Set up anomaly detection if requested
     anomaly_detector = _create_anomaly_detector() if args.detect_anomalies else None
 
+    # Set up packet collection for export if requested
+    collected_packets: list[Packet] = []
+
     callback = _build_callback(
         verbose=False,
         stats_engine=stats_engine,
         anomaly_detector=anomaly_detector,
+        packet_collector=collected_packets if args.output else None,
         lock=lock,
     )
 
@@ -473,8 +488,85 @@ def _run_with_dashboard(args: argparse.Namespace) -> None:
     if anomaly_detector is not None:
         _print_anomaly_summary(anomaly_detector)
 
+    # Export packets if output path specified
+    if args.output and collected_packets:
+        _export_packets(collected_packets, args.output, args.export_filter or "")
 
-def main() -> None:
+    # Export alerts if requested (dashboard mode)
+    _export_alerts_if_requested(args, anomaly_detector)
+
+
+def _export_alerts_if_requested(args: argparse.Namespace, anomaly_detector: object | None) -> None:
+    """Export alerts to file if requested.
+
+    Args:
+        args: Parsed command-line arguments.
+        anomaly_detector: AnomalyDetector instance or None.
+    """
+    if not args.export_alerts:
+        return
+
+    if anomaly_detector is None:
+        print(
+            "[WARNING] --export-alerts requires --detect-anomalies",
+            file=sys.stderr,
+        )
+        return
+
+    from analysis.alert_exporter import export_alerts
+
+    alerts = anomaly_detector.get_recent_alerts()
+    if alerts:
+        try:
+            export_alerts(alerts, args.export_alerts, format=args.alert_format)
+            print(f"[INFO] Exported {len(alerts):,} alerts to {args.export_alerts}")
+        except Exception as e:
+            print(f"[ERROR] Failed to export alerts: {e}", file=sys.stderr)
+    else:
+        print("[INFO] No alerts to export")
+
+
+def _export_packets(packets: list[Packet], output_path: Path, filter_expr: str = "") -> None:
+    """Export collected packets to pcap file.
+
+    Args:
+        packets: List of packets to export.
+        output_path: Path to output pcap file.
+        filter_expr: Optional filter expression to apply before export.
+    """
+    from storage.pcap_writer import write_pcap
+
+    # Apply filter if specified
+    if filter_expr:
+        from analysis.filter_engine import FilterEngine
+        from capture.parser import parse_packet
+
+        # Parse packets to PacketEvents for filtering
+        packet_events = [parse_packet(pkt) for pkt in packets]
+
+        # Filter packet events
+        engine = FilterEngine(filter_expr)
+        filtered_events = engine.filter_packets(packet_events)
+
+        # Build lookup set for filtered packet timestamps
+        filtered_timestamps = {evt.timestamp for evt in filtered_events}
+
+        # Filter original packets by matching timestamps
+        packets = [pkt for pkt in packets if pkt.time in filtered_timestamps]
+
+        print(
+            f"[INFO] Filter '{filter_expr}' matched {len(packets):,} "
+            f"packets (filtered out {len(filtered_events) - len(packets):,})"
+        )
+
+    try:
+        count = write_pcap(packets, output_path)
+        print(f"\n[INFO] Exported {count:,} packets to {output_path}")
+    except Exception as e:
+        print(f"[ERROR] Failed to export packets: {e}", file=sys.stderr)
+
+
+def main() -> None:  # noqa: PLR0915
     """CLI entry point for packet capture."""
     import argparse
 
@@ -506,6 +598,38 @@ Examples:
 
   # Dashboard with anomaly detection
   sudo python -m capture.sniffer --interface eth0 --dashboard --detect-anomalies
+
+  # Export captured packets to pcap file
+  sudo python -m capture.sniffer --interface eth0 --output capture.pcap
+
+  # Export filtered traffic
+  sudo python -m capture.sniffer --interface eth0 --filter "tcp port 80" --output http.pcap
+
+  # Re-export from pcap with new filter
+  python -m capture.sniffer --pcap input.pcap --filter "host 192.168.1.1" --output filtered.pcap
+
+  # Export alerts to JSON
+  sudo python -m capture.sniffer --interface eth0 --detect-anomalies --export-alerts alerts.json
+
+  # Export alerts to CSV
+  python -m capture.sniffer --pcap sample.pcap --detect-anomalies \\
+    --export-alerts alerts.csv --alert-format csv
+
+  # Export alerts to Markdown report
+  python -m capture.sniffer --pcap sample.pcap --detect-anomalies \\
+    --export-alerts report.md --alert-format markdown
+
+  # Export only TCP traffic on port 80
+  sudo python -m capture.sniffer --interface eth0 --output web.pcap \\
+    --export-filter "protocol == TCP and dst_port == 80"
+
+  # Export large packets (over 1000 bytes)
+  python -m capture.sniffer --pcap sample.pcap --output large.pcap \\
+    --export-filter "length > 1000"
+
+  # Export traffic from specific IP
+  python -m capture.sniffer --pcap sample.pcap --output filtered.pcap \\
+    --export-filter "src_ip == 192.168.1.100"
         """,
     )
 
@@ -559,6 +683,36 @@ Examples:
         help="Enable anomaly detection (port scans, traffic spikes, failed connections)",
     )
 
+    parser.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        help="Export captured packets to pcap file",
+    )
+
+    parser.add_argument(
+        "--export-alerts",
+        type=Path,
+        help="Export detected alerts to file (requires --detect-anomalies)",
+    )
+
+    parser.add_argument(
+        "--alert-format",
+        type=str,
+        choices=["json", "csv", "markdown", "md"],
+        default="json",
+        help="Format for alert export (default: json)",
+    )
+
+    parser.add_argument(
+        "--export-filter",
+        type=str,
+        help=(
+            "Filter expression for packet export. Examples: 'protocol == TCP', "
+            "'dst_port in [80, 443]', 'length > 1000'"
+        ),
+    )
+
     args = parser.parse_args()
 
     if args.dashboard:
@@ -575,10 +729,14 @@ Examples:
     # Set up anomaly detection if requested
     anomaly_detector = _create_anomaly_detector() if args.detect_anomalies else None
 
+    # Set up packet collection for export if requested
+    collected_packets: list[Packet] = []
+
     callback = _build_callback(
         verbose=args.verbose,
         stats_engine=stats_engine,
         anomaly_detector=anomaly_detector,
+        packet_collector=collected_packets if args.output else None,
     )
 
     try:
@@ -613,6 +771,13 @@ Examples:
 
     if anomaly_detector is not None:
         _print_anomaly_summary(anomaly_detector)
+
+    # Export packets if output path specified
+    if args.output and collected_packets:
+        _export_packets(collected_packets, args.output, args.export_filter or "")
+
+    # Export alerts if requested
+    _export_alerts_if_requested(args, anomaly_detector)
 
 
 if __name__ == "__main__":
