@@ -2,7 +2,7 @@
 
 A production-quality network traffic analyzer that captures live network packets, parses protocol headers, and presents real-time statistics, visualizations, and anomaly alerts.
 
-**Current Version:** v0.6.0
+**Current Version:** v0.7.0
 
 ---
 
@@ -41,8 +41,8 @@ python -m capture.sniffer --pcap tests/fixtures/sample.pcap --dashboard
 - [x] Phase 3: Statistics & aggregation ✓
 - [x] Phase 4: Terminal dashboard ✓
 - [x] Phase 5: Anomaly detection & alerts ✓
+- [x] Phase 7: Export & filtering ✓
 - [ ] Phase 6: Web dashboard (optional)
-- [ ] Phase 7: Export, filtering, config
 - [ ] Phase 8: Production polish
 
 ### Phase 1 - Packet Capture
@@ -98,6 +98,32 @@ python -m capture.sniffer --pcap tests/fixtures/sample.pcap --dashboard
 - Alert aggregation methods: recent alerts, counts by type, automatic cleanup
 - CLI integration via `--detect-anomalies` flag (works with both standard and dashboard modes)
 - Configurable thresholds in `config/config.yaml`
+
+### Phase 7 - Export & Filtering
+- **Pcap export**: Save captured packets to pcap format with `--output` flag
+- **Alert export**: Export security alerts in multiple formats (JSON, CSV, Markdown)
+- **Advanced filtering**: Expression-based packet filtering with `--export-filter`
+- Filter by protocol, IP addresses, ports, packet size, TCP flags, TTL
+- Support for comparison operators: `==`, `!=`, `>`, `>=`, `<`, `<=`
+- Support for membership: `in [value1, value2]`
+- Support for string matching: `contains "substring"`
+- Support for logical operators: `and`, `or`, `not`
+- Works with both live capture and pcap file reading
+- Compatible with BPF filters and dashboard mode
+
+**Export Examples:**
+```bash
+# Export captured packets
+sudo python -m capture.sniffer --interface eth0 --output capture.pcap
+
+# Export alerts to JSON
+python -m capture.sniffer --pcap sample.pcap --detect-anomalies --export-alerts alerts.json
+
+# Export with filtering
+sudo python -m capture.sniffer --interface eth0 --output web.pcap \
+  --export-filter "protocol == TCP and dst_port in [80, 443]"
+```
+
 - Alerts displayed in real-time during capture and summarized at end
 
 ## Requirements
