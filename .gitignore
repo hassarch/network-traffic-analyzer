@@ -1,8 +1,19 @@
+# ============================================================================
+# Network Traffic Analyzer - .gitignore
+# ============================================================================
+
+# ============================================================================
 # Python
+# ============================================================================
+# Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
 *$py.class
+
+# C extensions
 *.so
+
+# Distribution / packaging
 .Python
 build/
 develop-eggs/
@@ -21,48 +32,256 @@ share/python-wheels/
 .installed.cfg
 *.egg
 MANIFEST
-*.manifest
-*.spec
 pip-log.txt
 pip-delete-this-directory.txt
 
-# Virtual environments
-venv/
-env/
-ENV/
-env.bak/
-venv.bak/
-.venv/
+# PyInstaller
+*.manifest
+*.spec
 
-# Testing
-.pytest_cache/
-.coverage
+# Unit test / coverage reports
 htmlcov/
 .tox/
 .nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
 coverage.xml
 *.cover
+*.py,cover
 .hypothesis/
+.pytest_cache/
+junit.xml
 
-# IDEs and editors
+# Translations
+*.mo
+*.pot
+
+# Django/Flask (if we add web later)
+*.log
+local_settings.py
+db.sqlite3
+db.sqlite3-journal
+instance/
+.webassets-cache
+
+# Sphinx documentation
+docs/_build/
+
+# PyBuilder
+target/
+
+# Jupyter Notebook
+.ipynb_checkpoints
+*.ipynb
+
+# IPython
+profile_default/
+ipython_config.py
+
+# pyenv
+.python-version
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+.envrc
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Pyre type checker
+.pyre/
+
+# pytype static type analyzer
+.pytype/
+
+# Cython debug symbols
+cython_debug/
+
+# ============================================================================
+# IDEs and Editors
+# ============================================================================
+# VSCode
 .vscode/
+.vscode-test/
+*.code-workspace
+
+# PyCharm / IntelliJ
 .idea/
+*.iml
+*.ipr
+*.iws
+
+# Sublime Text
+*.sublime-project
+*.sublime-workspace
+
+# Vim
+[._]*.s[a-v][a-z]
+[._]*.sw[a-p]
+[._]s[a-rt-v][a-z]
+[._]ss[a-gi-z]
+[._]sw[a-p]
 *.swp
 *.swo
 *~
-.DS_Store
 
-# Project specific
+# Emacs
+*~
+\#*\#
+/.emacs.desktop
+/.emacs.desktop.lock
+*.elc
+auto-save-list
+tramp
+.\#*
+
+# Eclipse
+.project
+.pydevproject
+.settings/
+
+# ============================================================================
+# Operating Systems
+# ============================================================================
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+*.stackdump
+[Dd]esktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# Linux
+.directory
+.Trash-*
+.nfs*
+
+# ============================================================================
+# Project Specific - Network Traffic Analyzer
+# ============================================================================
+# Captured network traffic
 *.pcap
 *.pcapng
-# ...but keep the small, checked-in capture fixtures the tests depend on.
+*.cap
+
+# ...but keep the small, checked-in capture fixtures the tests depend on
 !tests/fixtures/*.pcap
 !tests/fixtures/*.pcapng
+
+# Capture output directories
+captures/
+capture_*.pcap
+
+# Logs
 logs/
 *.log
+*.log.*
+
+# Database files
 *.db
 *.sqlite
 *.sqlite3
+*.db-journal
 
-# OS
-Thumbs.db
+# Configuration overrides (keep the template)
+config/config.local.yaml
+config/config.*.yaml
+!config/config.yaml
+
+# Temporary analysis files
+analysis_output/
+temp_analysis/
+
+# Export directories
+exports/
+output/
+
+# Cache directories
+.cache/
+.ruff_cache/
+
+# Local development files
+.local/
+*.local
+
+# ============================================================================
+# Security - Never commit these!
+# ============================================================================
+# Secrets and credentials
+*.pem
+*.key
+*.cert
+*.crt
+.env.local
+.env.*.local
+secrets/
+credentials/
+*.credentials
+
+# Private keys
+id_rsa
+id_rsa.pub
+*.ppk
+
+# API keys
+.api_keys
+api_keys.json
+
+# ============================================================================
+# Build and Deployment
+# ============================================================================
+# Distribution archives
+*.tar.gz
+*.zip
+*.tar.bz2
+*.dmg
+*.deb
+*.rpm
+
+# Docker (if we add it later)
+docker-compose.override.yml
+.docker/
+
+# ============================================================================
+# Miscellaneous
+# ============================================================================
+# Backup files
+*.bak
+*.backup
+*.old
+*.orig
+
+# Temporary files
+*.tmp
+*.temp
+.tmp/
