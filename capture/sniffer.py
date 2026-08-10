@@ -425,10 +425,14 @@ def _run_with_dashboard(args: argparse.Namespace) -> None:
     # Set up anomaly detection if requested
     anomaly_detector = _create_anomaly_detector() if args.detect_anomalies else None
 
+    # Set up packet collection for export if requested
+    collected_packets: list[Packet] = []
+
     callback = _build_callback(
         verbose=False,
         stats_engine=stats_engine,
         anomaly_detector=anomaly_detector,
+        packet_collector=collected_packets if args.output else None,
         lock=lock,
     )
 
@@ -483,6 +487,10 @@ def _run_with_dashboard(args: argparse.Namespace) -> None:
     print(stats_engine.summary())
     if anomaly_detector is not None:
         _print_anomaly_summary(anomaly_detector)
+
+    # Export packets if output path specified
+    if args.output and collected_packets:
+        _export_packets(collected_packets, args.output)
 
 
 def _export_packets(packets: list[Packet], output_path: Path) -> None:
