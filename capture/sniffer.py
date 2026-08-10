@@ -490,7 +490,7 @@ def _run_with_dashboard(args: argparse.Namespace) -> None:
 
     # Export packets if output path specified
     if args.output and collected_packets:
-        _export_packets(collected_packets, args.output)
+        _export_packets(collected_packets, args.output, args.export_filter or "")
 
     # Export alerts if requested (dashboard mode)
     _export_alerts_if_requested(args, anomaly_detector)
@@ -526,14 +526,38 @@ def _export_alerts_if_requested(args: argparse.Namespace, anomaly_detector: obje
         print("[INFO] No alerts to export")
 
 
-def _export_packets(packets: list[Packet], output_path: Path) -> None:
+def _export_packets(packets: list[Packet], output_path: Path, filter_expr: str = "") -> None:
     """Export collected packets to pcap file.
 
     Args:
         packets: List of packets to export.
         output_path: Path to output pcap file.
+        filter_expr: Optional filter expression to apply before export.
     """
     from storage.pcap_writer import write_pcap
+
+    # Apply filter if specified
+    if filter_expr:
+        from analysis.filter_engine import FilterEngine
+        from capture.parser import parse_packet
+
+        # Parse packets to PacketEvents for filtering
+        packet_events = [parse_packet(pkt) for pkt in packets]
+
+        # Filter packet events
+        engine = FilterEngine(filter_expr)
+        filtered_events = engine.filter_packets(packet_events)
+
+        # Build lookup set for filtered packet timestamps
+        filtered_timestamps = {evt.timestamp for evt in filtered_events}
+
+        # Filter original packets by matching timestamps
+        packets = [pkt for pkt in packets if pkt.time in filtered_timestamps]
+
+        print(
+            f"[INFO] Filter '{filter_expr}' matched {len(packets):,} "
+            f"packets (filtered out {len(filtered_events) - len(packets):,})"
+        )
 
     try:
         count = write_pcap(packets, output_path)
@@ -542,7 +566,7 @@ def _export_packets(packets: list[Packet], output_path: Path) -> None:
         print(f"[ERROR] Failed to export packets: {e}", file=sys.stderr)
 
 
-def main() -> None:
+def main() -> None:  # noqa: PLR0915
     """CLI entry point for packet capture."""
     import argparse
 
@@ -594,6 +618,18 @@ Examples:
   # Export alerts to Markdown report
   python -m capture.sniffer --pcap sample.pcap --detect-anomalies \\
     --export-alerts report.md --alert-format markdown
+
+  # Export only TCP traffic on port 80
+  sudo python -m capture.sniffer --interface eth0 --output web.pcap \\
+    --export-filter "protocol == TCP and dst_port == 80"
+
+  # Export large packets (over 1000 bytes)
+  python -m capture.sniffer --pcap sample.pcap --output large.pcap \\
+    --export-filter "length > 1000"
+
+  # Export traffic from specific IP
+  python -m capture.sniffer --pcap sample.pcap --output filtered.pcap \\
+    --export-filter "src_ip == 192.168.1.100"
         """,
     )
 
@@ -668,6 +704,15 @@ Examples:
         help="Format for alert export (default: json)",
     )
 
+    parser.add_argument(
+        "--export-filter",
+        type=str,
+        help=(
+            "Filter expression for packet export. Examples: 'protocol == TCP', "
+            "'dst_port in [80, 443]', 'length > 1000'"
+        ),
+    )
+
     args = parser.parse_args()
 
     if args.dashboard:
@@ -729,7 +774,7 @@ Examples:
 
     # Export packets if output path specified
     if args.output and collected_packets:
-        _export_packets(collected_packets, args.output)
+        _export_packets(collected_packets, args.output, args.export_filter or "")
 
     # Export alerts if requested
     _export_alerts_if_requested(args, anomaly_detector)
