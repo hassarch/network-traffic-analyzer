@@ -47,17 +47,6 @@ Welcome to the documentation for the Network Traffic Analyzer!
    - Release notes
    - What's new in each version
 
-### Project Documents
-
-7. **[project/PRD.md](project/PRD.md)** 📋
-   - Product Requirements Document
-   - Feature specifications
-   - Acceptance criteria
-
-8. **[project/build-prompt.md](project/build-prompt.md)** 🛠️
-   - Original build instructions
-   - Phase-by-phase development plan
-
 ---
 
 ## Quick Navigation

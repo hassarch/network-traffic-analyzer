@@ -110,15 +110,6 @@ pytest  # Run tests
    - Version history
    - What's new
 
-### Project Docs (in docs/project/)
-
-7. **[PRD.md](docs/project/PRD.md)** 📋
-   - Requirements
-   - Features
-
-8. **[build-prompt.md](docs/project/build-prompt.md)** 🛠️
-   - Build plan
-
 ---
 
 ## ✅ Current Status (v0.5.0)

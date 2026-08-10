@@ -64,10 +64,7 @@ network-traffic-analyzer/
 │   ├── HOW_TO_RUN.md               # Complete usage
 │   ├── ARCHITECTURE.md             # System design
 │   ├── CONTRIBUTING.md             # Developer guide
-│   ├── CHANGELOG.md                # Version history
-│   └── project/                    # Project docs
-│       ├── PRD.md                  # Requirements
-│       └── build-prompt.md         # Build plan
+│   └── CHANGELOG.md                # Version history
 │
 ├── capture/                        # Packet capture
 │   ├── sniffer.py                  # Capture engine
@@ -113,8 +110,6 @@ network-traffic-analyzer/
 ### Reference
 
 - [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) - Complete project info
-- [docs/project/PRD.md](docs/project/PRD.md) - Product requirements
-- [docs/project/build-prompt.md](docs/project/build-prompt.md) - Build instructions
 - [docs/README.md](docs/README.md) - Documentation index
 
 ---
