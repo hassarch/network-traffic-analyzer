@@ -492,6 +492,39 @@ def _run_with_dashboard(args: argparse.Namespace) -> None:
     if args.output and collected_packets:
         _export_packets(collected_packets, args.output)
 
+    # Export alerts if requested (dashboard mode)
+    _export_alerts_if_requested(args, anomaly_detector)
+
+
+def _export_alerts_if_requested(args: argparse.Namespace, anomaly_detector: object | None) -> None:
+    """Export alerts to file if requested.
+
+    Args:
+        args: Parsed command-line arguments.
+        anomaly_detector: AnomalyDetector instance or None.
+    """
+    if not args.export_alerts:
+        return
+
+    if anomaly_detector is None:
+        print(
+            "[WARNING] --export-alerts requires --detect-anomalies",
+            file=sys.stderr,
+        )
+        return
+
+    from analysis.alert_exporter import export_alerts
+
+    alerts = anomaly_detector.get_recent_alerts()
+    if alerts:
+        try:
+            export_alerts(alerts, args.export_alerts, format=args.alert_format)
+            print(f"[INFO] Exported {len(alerts):,} alerts to {args.export_alerts}")
+        except Exception as e:
+            print(f"[ERROR] Failed to export alerts: {e}", file=sys.stderr)
+    else:
+        print("[INFO] No alerts to export")
+
 
 def _export_packets(packets: list[Packet], output_path: Path) -> None:
     """Export collected packets to pcap file.
@@ -550,6 +583,17 @@ Examples:
 
   # Re-export from pcap with new filter
   python -m capture.sniffer --pcap input.pcap --filter "host 192.168.1.1" --output filtered.pcap
+
+  # Export alerts to JSON
+  sudo python -m capture.sniffer --interface eth0 --detect-anomalies --export-alerts alerts.json
+
+  # Export alerts to CSV
+  python -m capture.sniffer --pcap sample.pcap --detect-anomalies \\
+    --export-alerts alerts.csv --alert-format csv
+
+  # Export alerts to Markdown report
+  python -m capture.sniffer --pcap sample.pcap --detect-anomalies \\
+    --export-alerts report.md --alert-format markdown
         """,
     )
 
@@ -608,6 +652,20 @@ Examples:
         "--output",
         type=Path,
         help="Export captured packets to pcap file",
+    )
+
+    parser.add_argument(
+        "--export-alerts",
+        type=Path,
+        help="Export detected alerts to file (requires --detect-anomalies)",
+    )
+
+    parser.add_argument(
+        "--alert-format",
+        type=str,
+        choices=["json", "csv", "markdown", "md"],
+        default="json",
+        help="Format for alert export (default: json)",
     )
 
     args = parser.parse_args()
@@ -672,6 +730,9 @@ Examples:
     # Export packets if output path specified
     if args.output and collected_packets:
         _export_packets(collected_packets, args.output)
+
+    # Export alerts if requested
+    _export_alerts_if_requested(args, anomaly_detector)
 
 
 if __name__ == "__main__":
