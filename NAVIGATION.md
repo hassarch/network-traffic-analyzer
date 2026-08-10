@@ -36,8 +36,9 @@ python -m capture.sniffer --help
 |------|----------|
 | **Understand the architecture** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | **Set up development environment** | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) |
-| **See what changed** | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
-| **Understand the build** | [docs/project/build-prompt.md](docs/project/build-prompt.md) |
+| **See what changed** | [CHANGELOG.md](CHANGELOG.md) |
+| **View release notes** | [docs/releases/](docs/releases/) |
+| **Phase implementation details** | [docs/phase-summaries/](docs/phase-summaries/) |
 
 ### ...Troubleshoot
 
@@ -51,9 +52,10 @@ python -m capture.sniffer --help
 
 ```
 network-traffic-analyzer/
-├── README.md                       # Project overview
+├── README.md                       # Project overview & quick start
+├── CHANGELOG.md                    # Complete version history
 ├── PROJECT_OVERVIEW.md             # Complete project info
-├── NAVIGATION.md                   # This file
+├── NAVIGATION.md                   # This file - navigation guide
 ├── requirements.txt                # Dependencies
 ├── pyproject.toml                  # Project config
 │
@@ -64,31 +66,52 @@ network-traffic-analyzer/
 │   ├── HOW_TO_RUN.md               # Complete usage
 │   ├── ARCHITECTURE.md             # System design
 │   ├── CONTRIBUTING.md             # Developer guide
-│   └── CHANGELOG.md                # Version history
+│   ├── PROJECT_STATUS.md           # Current status
+│   ├── COMPLETION_SUMMARY.md       # Milestones achieved
+│   ├── FINAL_STATUS.md             # Project completion
+│   │
+│   ├── releases/                   # Release notes
+│   │   ├── README.md               # Release index
+│   │   └── RELEASE_v0.7.0.md       # v0.7.0 details
+│   │
+│   └── phase-summaries/            # Implementation summaries
+│       ├── README.md               # Phase index
+│       ├── PHASE_5_SUMMARY.md      # Phase 5 details
+│       ├── PHASE_7_PLAN.md         # Phase 7 plan
+│       ├── PHASE_7_SPRINT_3_SUMMARY.md
+│       └── PHASE_7_COMPLETE_SUMMARY.md
 │
 ├── capture/                        # Packet capture
-│   ├── sniffer.py                  # Capture engine
+│   ├── sniffer.py                  # Capture engine & CLI
 │   ├── parser.py                   # Protocol parser
 │   └── __main__.py                 # CLI entry
 │
-├── analysis/                       # Analytics
-│   ├── stats.py                    # Statistics
+├── analysis/                       # Analytics & detection
+│   ├── stats.py                    # Traffic statistics
+│   ├── anomaly_detector.py         # Anomaly detection
+│   ├── alert_exporter.py           # Alert export
+│   ├── filter_engine.py            # Filtering engine
 │   └── config.py                   # Config loader
+│
+├── storage/                        # Data export
+│   └── pcap_writer.py              # Pcap file export
 │
 ├── dashboard/                      # UI
 │   └── terminal_ui.py              # Terminal dashboard
 │
-├── storage/                        # Persistence (future)
-├── api/                            # Web API (future)
 ├── config/                         # Configuration
 │   └── config.yaml                 # Main config
 │
-└── tests/                          # Test suite
+└── tests/                          # Test suite (213 tests)
     ├── fixtures/                   # Test data
     ├── test_sniffer.py
     ├── test_parser.py
     ├── test_stats.py
-    └── test_terminal_ui.py
+    ├── test_terminal_ui.py
+    ├── test_anomaly_detector.py
+    ├── test_pcap_writer.py
+    ├── test_alert_exporter.py
+    └── test_filter_engine.py
 ```
 
 ---
@@ -105,12 +128,14 @@ network-traffic-analyzer/
 
 1. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - System design
 2. [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) - Development workflow
-3. [docs/CHANGELOG.md](docs/CHANGELOG.md) - What changed
+3. [CHANGELOG.md](CHANGELOG.md) - Version history
 
 ### Reference
 
 - [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) - Complete project info
 - [docs/README.md](docs/README.md) - Documentation index
+- [docs/releases/](docs/releases/) - Release notes
+- [docs/phase-summaries/](docs/phase-summaries/) - Implementation summaries
 
 ---
 
@@ -217,5 +242,5 @@ ifconfig  # Look for en0, eth0, etc.
 ---
 
 **Project Location:** `~/Desktop/Dev/Network-traffic`
-**Current Version:** v0.5.0
-**Last Updated:** 2026-08-10
+**Current Version:** v0.7.0
+**Last Updated:** 2026-08-11

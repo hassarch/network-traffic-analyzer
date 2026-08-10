@@ -42,10 +42,31 @@ Welcome to the documentation for the Network Traffic Analyzer!
 
 ### Reference
 
-6. **[CHANGELOG.md](CHANGELOG.md)** 📝
-   - Version history
-   - Release notes
-   - What's new in each version
+6. **[../CHANGELOG.md](../CHANGELOG.md)** 📝
+   - Complete version history
+   - All releases and changes
+
+7. **[releases/](releases/)** 🚀
+   - Detailed release notes
+   - Version-specific documentation
+   - Migration guides
+
+8. **[phase-summaries/](phase-summaries/)** 📊
+   - Implementation summaries
+   - Development phase details
+   - Sprint documentation
+
+### Project Status
+
+9. **[PROJECT_STATUS.md](PROJECT_STATUS.md)** 📈
+   - Current development status
+   - Feature completion status
+
+10. **[COMPLETION_SUMMARY.md](COMPLETION_SUMMARY.md)** ✅
+    - Project milestones achieved
+
+11. **[FINAL_STATUS.md](FINAL_STATUS.md)** 🎯
+    - Project completion status
 
 ---
 
@@ -80,6 +101,12 @@ python -m capture.sniffer --help
 
 ## Documentation Status
 
-✅ Complete and up-to-date for v0.5.0
+✅ Complete and up-to-date for v0.7.0
 
-Last updated: 2026-08-10
+**Structure:**
+- User guides in `/docs`
+- Release notes in `/docs/releases`
+- Phase summaries in `/docs/phase-summaries`
+- Root files: README, CHANGELOG, NAVIGATION, PROJECT_OVERVIEW
+
+Last updated: 2026-08-11
