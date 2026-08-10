@@ -303,6 +303,7 @@ def _build_callback(
     *,
     verbose: bool,
     stats_engine: TrafficStats | None,
+    anomaly_detector: object | None = None,
     lock: AbstractContextManager[object] | None = None,
 ) -> Callable[[Packet], None] | None:
     """Compose a per-packet callback for the requested output modes.
@@ -315,6 +316,7 @@ def _build_callback(
     Args:
         verbose: Print a one-line summary per packet.
         stats_engine: If given, feed each parsed event into this engine.
+        anomaly_detector: If given, feed each parsed event for anomaly detection.
         lock: If given, the statistics update is performed while holding this
             context manager. Used by the live dashboard so the capture thread's
             writes don't race the UI thread's snapshot reads.
@@ -323,7 +325,7 @@ def _build_callback(
         A callback suitable for ``CaptureEngine(packet_callback=...)``, or
         ``None`` if no per-packet work is needed.
     """
-    if not verbose and stats_engine is None:
+    if not verbose and stats_engine is None and anomaly_detector is None:
         return None
 
     from capture.parser import parse_packet
@@ -342,8 +344,44 @@ def _build_callback(
                     stats_engine.update(event)
             else:
                 stats_engine.update(event)
+        if anomaly_detector is not None:
+            alerts = anomaly_detector.process_packet(event)
+            for alert in alerts:
+                print(f"[ALERT] {alert}", file=sys.stderr)
 
     return _callback
+
+
+def _create_anomaly_detector() -> object:
+    """Create and configure an anomaly detector from config defaults.
+
+    Returns:
+        Configured AnomalyDetector instance.
+    """
+    from analysis.anomaly_detector import AnomalyDetector
+
+    return AnomalyDetector(
+        port_scan_threshold=15,
+        port_scan_window_sec=5.0,
+        traffic_spike_multiplier=3.0,
+        failed_connection_threshold=10,
+        failed_connection_window_sec=10.0,
+    )
+
+
+def _print_anomaly_summary(anomaly_detector: object) -> None:
+    """Print summary of detected anomalies.
+
+    Args:
+        anomaly_detector: AnomalyDetector instance with alerts.
+    """
+    alerts = anomaly_detector.get_recent_alerts(limit=10)
+    if alerts:
+        print(f"\nRecent Alerts ({len(alerts)}):")
+        for alert in alerts:
+            print(f"  {alert}")
+    else:
+        print("\nNo anomalies detected.")
 
 
 def _run_with_dashboard(args: argparse.Namespace) -> None:
@@ -372,7 +410,16 @@ def _run_with_dashboard(args: argparse.Namespace) -> None:
 
     stats_engine = TrafficStats()
     lock = threading.Lock()
-    callback = _build_callback(verbose=False, stats_engine=stats_engine, lock=lock)
+
+    # Set up anomaly detection if requested
+    anomaly_detector = _create_anomaly_detector() if args.detect_anomalies else None
+
+    callback = _build_callback(
+        verbose=False,
+        stats_engine=stats_engine,
+        anomaly_detector=anomaly_detector,
+        lock=lock,
+    )
 
     def _provider() -> StatsSnapshot:
         with lock:
@@ -423,6 +470,8 @@ def _run_with_dashboard(args: argparse.Namespace) -> None:
     # persistent summary so the run leaves a readable record behind.
     print()
     print(stats_engine.summary())
+    if anomaly_detector is not None:
+        _print_anomaly_summary(anomaly_detector)
 
 
 def main() -> None:
@@ -451,6 +500,12 @@ Examples:
 
   # Live terminal dashboard (real-time protocol/talker/flow view)
   sudo python -m capture.sniffer --interface eth0 --dashboard
+
+  # Capture with anomaly detection
+  sudo python -m capture.sniffer --interface eth0 --detect-anomalies --stats
+
+  # Dashboard with anomaly detection
+  sudo python -m capture.sniffer --interface eth0 --dashboard --detect-anomalies
         """,
     )
 
@@ -497,6 +552,13 @@ Examples:
         help="Show a real-time terminal dashboard (implies --stats; requires 'rich')",
     )
 
+    parser.add_argument(
+        "-a",
+        "--detect-anomalies",
+        action="store_true",
+        help="Enable anomaly detection (port scans, traffic spikes, failed connections)",
+    )
+
     args = parser.parse_args()
 
     if args.dashboard:
@@ -510,7 +572,14 @@ Examples:
 
         stats_engine = TrafficStats()
 
-    callback = _build_callback(verbose=args.verbose, stats_engine=stats_engine)
+    # Set up anomaly detection if requested
+    anomaly_detector = _create_anomaly_detector() if args.detect_anomalies else None
+
+    callback = _build_callback(
+        verbose=args.verbose,
+        stats_engine=stats_engine,
+        anomaly_detector=anomaly_detector,
+    )
 
     try:
         engine = CaptureEngine(
@@ -541,6 +610,9 @@ Examples:
     if stats_engine is not None:
         print()
         print(stats_engine.summary())
+
+    if anomaly_detector is not None:
+        _print_anomaly_summary(anomaly_detector)
 
 
 if __name__ == "__main__":

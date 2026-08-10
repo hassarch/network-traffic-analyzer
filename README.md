@@ -2,7 +2,7 @@
 
 A production-quality network traffic analyzer that captures live network packets, parses protocol headers, and presents real-time statistics, visualizations, and anomaly alerts.
 
-**Current Version:** v0.5.0 (Phase 5 in progress)
+**Current Version:** v0.6.0
 
 ---
 
@@ -40,7 +40,7 @@ python -m capture.sniffer --pcap tests/fixtures/sample.pcap --dashboard
 - [x] Phase 2: Protocol parsing (Ethernet, IP, TCP, UDP, ICMP, DNS, HTTP) ✓
 - [x] Phase 3: Statistics & aggregation ✓
 - [x] Phase 4: Terminal dashboard ✓
-- [ ] Phase 5: Anomaly detection & alerts
+- [x] Phase 5: Anomaly detection & alerts ✓
 - [ ] Phase 6: Web dashboard (optional)
 - [ ] Phase 7: Export, filtering, config
 - [ ] Phase 8: Production polish
@@ -89,6 +89,17 @@ python -m capture.sniffer --pcap tests/fixtures/sample.pcap --dashboard
 - `--dashboard` CLI flag; degrades with a clear message if the `terminal` extra
   (`rich`) is not installed
 
+### Phase 5 - Anomaly Detection
+- Real-time anomaly detection system (`analysis/anomaly_detector.py`)
+- **Port scan detection**: identifies sources contacting many distinct ports in a short window
+- **Traffic spike detection**: EMA-based baseline monitoring with configurable multiplier
+- **Failed connection detection**: tracks TCP handshake failures (SYN without established)
+- Alert system with severity levels (LOW, MEDIUM, HIGH, CRITICAL)
+- Alert aggregation methods: recent alerts, counts by type, automatic cleanup
+- CLI integration via `--detect-anomalies` flag (works with both standard and dashboard modes)
+- Configurable thresholds in `config/config.yaml`
+- Alerts displayed in real-time during capture and summarized at end
+
 ## Requirements
 
 - Python 3.10+
@@ -133,6 +144,12 @@ sudo python -m capture.sniffer --interface eth0 --dashboard
 
 # Replay a pcap into the dashboard (no sudo required)
 python -m capture.sniffer --pcap tests/fixtures/sample.pcap --dashboard
+
+# Enable anomaly detection with statistics
+sudo python -m capture.sniffer --interface eth0 --detect-anomalies --stats
+
+# Dashboard with anomaly detection (comprehensive monitoring)
+sudo python -m capture.sniffer --interface eth0 --dashboard --detect-anomalies
 ```
 
 ## Usage
@@ -159,6 +176,12 @@ sudo python -m capture.sniffer --interface eth0 --verbose
 
 # Aggregate traffic statistics and print a summary at the end
 python -m capture.sniffer --pcap tests/fixtures/sample.pcap --stats
+
+# Enable anomaly detection
+sudo python -m capture.sniffer --interface eth0 --detect-anomalies --stats
+
+# Combine all features: dashboard + anomaly detection
+sudo python -m capture.sniffer --interface eth0 --dashboard --detect-anomalies
 ```
 
 ### Terminal Dashboard

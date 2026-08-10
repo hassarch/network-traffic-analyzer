@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-08-10
+
+### Added
+- Phase 5: Anomaly detection system (`analysis/anomaly_detector.py`)
+- `AnomalyDetector` class with three detection algorithms:
+  - Port scan detection: tracks distinct ports per source IP within time window
+  - Traffic spike detection: EMA-based baseline with configurable multiplier
+  - Failed connection detection: monitors TCP handshake failures
+- `Alert` dataclass with severity levels (LOW, MEDIUM, HIGH, CRITICAL) and types
+- Alert aggregation: `get_recent_alerts()`, `get_alert_counts()`, `clear_old_alerts()`
+- CLI integration: `--detect-anomalies` flag for both regular and dashboard modes
+- Alerts printed to stderr during capture, summary displayed at end
+- Configuration via `config/config.yaml` with tunable thresholds
+- 15 anomaly detection tests (96% coverage on `analysis/anomaly_detector.py`)
+
+### Changed
+- `capture/sniffer.py`: Enhanced `_build_callback()` to support anomaly detection
+- Dashboard mode now prints anomaly summary after stats display
+
 ## [0.5.0] - 2026-08-08
 
 ### Added

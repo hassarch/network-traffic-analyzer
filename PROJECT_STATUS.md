@@ -1,8 +1,8 @@
 # Network Traffic Analyzer - Project Status
 
 **Last Updated:** 2026-08-10
-**Current Version:** v0.5.0
-**Status:** Production-ready for Phases 0-4, Phase 5 in progress
+**Current Version:** v0.6.0
+**Status:** Production-ready for Phases 0-5
 
 ---
 
@@ -40,6 +40,7 @@ network-traffic-analyzer/
 ├── analysis/                  # Analytics module
 │   ├── __init__.py
 │   ├── stats.py               # Statistics engine
+│   ├── anomaly_detector.py    # Anomaly detection
 │   └── config.py              # Configuration loader
 │
 ├── dashboard/                 # User interface module
@@ -55,14 +56,15 @@ network-traffic-analyzer/
 ├── config/                    # Configuration
 │   └── config.yaml            # Main configuration file
 │
-└── tests/                     # Test suite (85+ tests)
+└── tests/                     # Test suite (136 tests)
     ├── fixtures/
     │   ├── sample.pcap        # Sample capture file
     │   └── create_samples.py  # Test data generator
-    ├── test_sniffer.py        # Capture tests (22 tests)
-    ├── test_parser.py         # Parser tests (30+ tests)
-    ├── test_stats.py          # Statistics tests (25+ tests)
-    ├── test_terminal_ui.py    # Dashboard tests (8 tests)
+    ├── test_sniffer.py        # Capture tests (26 tests)
+    ├── test_parser.py         # Parser tests (48 tests)
+    ├── test_stats.py          # Statistics tests (33 tests)
+    ├── test_terminal_ui.py    # Dashboard tests (24 tests)
+    ├── test_anomaly_detector.py # Anomaly tests (15 tests)
     └── test_placeholder.py    # Basic tests (5 tests)
 ```
 
@@ -71,11 +73,11 @@ network-traffic-analyzer/
 ## 📊 Project Metrics
 
 ### Code Statistics
-- **Total Lines of Code:** ~3,500+ lines
-- **Python Modules:** 10 modules
-- **Test Files:** 5 test suites
-- **Total Tests:** 85+ tests passing
-- **Test Coverage:** ~85% overall
+- **Total Lines of Code:** ~4,500+ lines
+- **Python Modules:** 11 modules
+- **Test Files:** 6 test suites
+- **Total Tests:** 136 tests passing
+- **Test Coverage:** ~87% overall
 
 ### Documentation
 - **Documentation Files:** 10 markdown files
@@ -130,13 +132,16 @@ network-traffic-analyzer/
 - Real-time updates (4x/second)
 - Color-coded display
 - Multiple panels (stats, protocols, talkers, ports, flows)
-- 8 tests, 88% coverage
+- 24 tests, 100% coverage
 
-### 🚧 Phase 5: Anomaly Detection (In Progress)
-- Port scan detection
-- Traffic spike detection
-- Failed connection detection
-- Alert management
+### ✅ Phase 5: Anomaly Detection (v0.6.0)
+- Port scan detection (distinct ports per source)
+- Traffic spike detection (EMA-based baseline)
+- Failed connection detection (TCP handshake failures)
+- Alert system with severity levels
+- CLI integration (--detect-anomalies flag)
+- Alert aggregation and management
+- 15 tests, 96% coverage
 
 ### ⏳ Phase 6: Web Dashboard (Future)
 - FastAPI backend

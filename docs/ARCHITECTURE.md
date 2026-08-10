@@ -38,13 +38,14 @@ Responsibilities:
 
 ### Analysis Module (`analysis/`)
 - **stats.py**: Statistics aggregation and rolling calculations *(implemented — Phase 3)*
-- **anomaly_detector.py**: Pattern detection for suspicious traffic *(planned — Phase 5)*
+- **anomaly_detector.py**: Pattern detection for suspicious traffic *(implemented — Phase 5)*
 
 Responsibilities:
 - Track packet/byte counters by protocol
 - Maintain top-N talkers and ports
 - Track active flows (5-tuple connections)
 - Detect anomalies (port scans, traffic spikes, failed connections)
+- Generate and manage security alerts
 
 ### Storage Module (`storage/`)
 - **db.py**: Data persistence layer (in-memory + SQLite)
@@ -130,13 +131,16 @@ class Flow:
 ```
 
 ### Alert
+Implemented in `analysis/anomaly_detector.py`. Represents a security event detected
+by the anomaly detection system.
+
 ```python
 @dataclass
 class Alert:
     alert_id: str
     timestamp: float
-    type: str
-    severity: str
+    type: AlertType          # PORT_SCAN, TRAFFIC_SPIKE, FAILED_CONNECTION, etc.
+    severity: AlertSeverity  # LOW, MEDIUM, HIGH, CRITICAL
     source_ip: str
     description: str
     raw_evidence: Dict[str, Any]
@@ -152,6 +156,22 @@ Sliding time window per source IP tracking distinct destination ports contacted.
 
 ### Traffic Spike Detection
 Exponential moving average (EMA) of packets-per-second. Alert when current rate exceeds EMA by a configurable multiplier.
+
+### Failed Connection Detection
+Tracks TCP SYN packets per source IP that don't result in established connections
+(missing ACK or receiving RST). Triggers alert when failure rate exceeds threshold.
+
+### Anomaly Detection Pipeline
+1. Parse packet into `PacketEvent`
+2. Update statistics engine (`TrafficStats`)
+3. Feed event to `AnomalyDetector.process_packet()`
+4. Detector runs all enabled algorithms:
+   - Port scan window tracking per source IP
+   - EMA baseline update and spike comparison
+   - TCP connection attempt tracking
+5. Return list of generated alerts
+6. Alerts logged to stderr during capture
+7. Alert summary displayed at end (or in dashboard)
 
 ## Design Decisions
 
@@ -205,6 +225,9 @@ Exponential moving average (EMA) of packets-per-second. Alert when current rate 
 
 ### Decision 17: `quiet` mode so the dashboard owns the screen
 **Rationale**: `CaptureEngine` normally prints INFO lines and an end-of-run statistics table to stdout. That output would corrupt the full-screen `rich` display, so the engine gained a `quiet` flag that routes all *informational* prints through a `_log()` helper (suppressed when quiet) and short-circuits `print_stats()`. Errors are deliberately exempt — they still go straight to stderr — so a quiet live capture never hides failures. Offline pcap replay under the dashboard runs on a worker thread whose liveness drives the UI loop, and it is joined before the persistent post-run summary is printed so every packet is accounted for.
+
+### Decision 18: Anomaly detection as optional per-packet processing
+**Rationale**: `AnomalyDetector` is integrated via the same callback mechanism as stats: `_build_callback()` composes it into the per-packet pipeline. Alerts are written to stderr immediately (non-blocking, non-fatal) so they appear in real-time alongside the capture/dashboard output. The detector maintains internal state (port scan windows, EMA baseline, connection attempts) that is updated incrementally per packet, similar to the stats engine. Configuration is loaded from `config.yaml` thresholds. The `--detect-anomalies` CLI flag enables it for both standard and dashboard modes.
 
 ## Performance Considerations
 
