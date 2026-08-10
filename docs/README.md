@@ -68,6 +68,11 @@ Welcome to the documentation for the Network Traffic Analyzer!
 11. **[FINAL_STATUS.md](FINAL_STATUS.md)** 🎯
     - Project completion status
 
+12. **[PROJECT_ORGANIZATION.md](PROJECT_ORGANIZATION.md)** 📁
+    - Documentation organization guide
+    - Directory structure
+    - Navigation help
+
 ---
 
 ## Quick Navigation

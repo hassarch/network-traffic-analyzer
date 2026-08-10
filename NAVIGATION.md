@@ -134,6 +134,7 @@ network-traffic-analyzer/
 
 - [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) - Complete project info
 - [docs/README.md](docs/README.md) - Documentation index
+- [docs/PROJECT_ORGANIZATION.md](docs/PROJECT_ORGANIZATION.md) - Organization guide
 - [docs/releases/](docs/releases/) - Release notes
 - [docs/phase-summaries/](docs/phase-summaries/) - Implementation summaries
 
